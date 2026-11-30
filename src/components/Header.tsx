@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Building2,
   Compass,
-  GraduationCap,
   Menu,
   ShieldCheck,
   User,
@@ -32,9 +31,11 @@ export default function Header() {
           to="/"
           className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-brand"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-brand text-white shadow-sm">
-            <GraduationCap className="h-5 w-5" />
-          </span>
+          <img
+            src="/edubridge-mark.png"
+            alt="EduBridge logo"
+            className="h-9 w-9 rounded-xl border border-lavender-border bg-white object-contain p-0.5 shadow-sm"
+          />
           <span className="font-heading text-lg font-bold tracking-tight text-navy">
             EduBridge
           </span>

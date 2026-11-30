@@ -18,13 +18,22 @@ export default function AboutPage() {
       <section className="bg-navy text-white">
         <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8">
           <div className="lg:col-span-7">
-            <p className="text-xs font-bold uppercase tracking-widest text-gold-brand">
-              Our Story &amp; Purpose
-            </p>
-            <h1 className="mt-2 font-heading text-3xl font-bold sm:text-4xl">
-              About EduBridge
-            </h1>
-            <p className="mt-1 text-sm font-semibold text-lavender-brand">
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/edubridge-mark.png"
+                alt="EduBridge logo"
+                className="h-14 w-14 rounded-2xl bg-white object-contain p-1 shadow-sm"
+              />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest text-gold-brand">
+                  Our Story &amp; Purpose
+                </p>
+                <h1 className="mt-1 font-heading text-3xl font-bold sm:text-4xl">
+                  About EduBridge
+                </h1>
+              </div>
+            </div>
+            <p className="mt-3 text-sm font-semibold text-lavender-brand">
               Where Opportunity Meets Potential.
             </p>
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300">

@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { GraduationCap } from 'lucide-react';
 
 export default function Footer() {
   return (
@@ -8,9 +7,11 @@ export default function Footer() {
         <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center">
           <div>
             <Link to="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-brand text-white">
-                <GraduationCap className="h-5 w-5" />
-              </span>
+              <img
+                src="/edubridge-mark.png"
+                alt="EduBridge logo"
+                className="h-9 w-9 rounded-xl bg-white object-contain p-0.5 shadow-sm"
+              />
               <span className="font-heading text-lg font-bold">EduBridge</span>
             </Link>
             <p className="mt-3 text-sm text-slate-300">
