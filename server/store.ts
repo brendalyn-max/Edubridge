@@ -3,6 +3,8 @@ import path from 'node:path';
 import type {
   DigestLogEntry,
   EducationLevel,
+  NotificationEventRecord,
+  NotificationHistoryRecord,
   OpportunitySubmission,
   PartnerInquiry,
   PartnerOrganization,
@@ -22,6 +24,8 @@ export interface StoredUser {
   education_level: EducationLevel | '';
   field_of_study: string;
   email_digest_enabled: boolean;
+  alert_subscription_preference: boolean;
+  deadline_reminder_preference: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +59,8 @@ export interface DatabaseState {
   recently_viewed: RecentlyViewedRecord[];
   opportunity_submissions: OpportunitySubmission[];
   digest_logs: DigestLogEntry[];
+  notification_events: NotificationEventRecord[];
+  notification_history: NotificationHistoryRecord[];
   meta: {
     last_weekly_digest_at: string | null;
     admin_claimed: boolean;
@@ -388,6 +394,8 @@ function createInitialState(): DatabaseState {
     recently_viewed: [],
     opportunity_submissions: [],
     digest_logs: [],
+    notification_events: [],
+    notification_history: [],
     meta: {
       last_weekly_digest_at: null,
       admin_claimed: false,
@@ -408,7 +416,13 @@ export function getDb(): DatabaseState {
       const parsed = JSON.parse(raw) as Partial<DatabaseState>;
       const initial = createInitialState();
       cachedState = {
-        users: Array.isArray(parsed.users) ? parsed.users : initial.users,
+        users: Array.isArray(parsed.users)
+          ? parsed.users.map((u) => ({
+              ...u,
+              alert_subscription_preference: u.alert_subscription_preference ?? true,
+              deadline_reminder_preference: u.deadline_reminder_preference ?? true,
+            }))
+          : initial.users,
         partners: Array.isArray(parsed.partners) ? parsed.partners : [],
         partner_inquiries: Array.isArray(parsed.partner_inquiries)
           ? parsed.partner_inquiries
@@ -430,6 +444,12 @@ export function getDb(): DatabaseState {
           ? parsed.opportunity_submissions
           : [],
         digest_logs: Array.isArray(parsed.digest_logs) ? parsed.digest_logs : [],
+        notification_events: Array.isArray(parsed.notification_events)
+          ? parsed.notification_events
+          : [],
+        notification_history: Array.isArray(parsed.notification_history)
+          ? parsed.notification_history
+          : [],
         meta: {
           ...initial.meta,
           ...(parsed.meta ?? {}),

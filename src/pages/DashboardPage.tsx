@@ -48,6 +48,12 @@ export default function DashboardPage() {
   const [educationLevel, setEducationLevel] = useState<string>(user?.education_level ?? '');
   const [fieldOfStudy, setFieldOfStudy] = useState(user?.field_of_study ?? '');
   const [digestEnabled, setDigestEnabled] = useState(user?.email_digest_enabled ?? true);
+  const [alertSubscription, setAlertSubscription] = useState(
+    user?.alert_subscription_preference ?? true
+  );
+  const [deadlineReminder, setDeadlineReminder] = useState(
+    user?.deadline_reminder_preference ?? true
+  );
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -72,6 +78,8 @@ export default function DashboardPage() {
         setEducationLevel(payload.user.education_level);
         setFieldOfStudy(payload.user.field_of_study);
         setDigestEnabled(payload.user.email_digest_enabled);
+        setAlertSubscription(payload.user.alert_subscription_preference ?? true);
+        setDeadlineReminder(payload.user.deadline_reminder_preference ?? true);
       }
     } finally {
       setLoading(false);
@@ -100,6 +108,8 @@ export default function DashboardPage() {
           education_level: educationLevel,
           field_of_study: fieldOfStudy,
           email_digest_enabled: digestEnabled,
+          alert_subscription_preference: alertSubscription,
+          deadline_reminder_preference: deadlineReminder,
         }),
       });
       const resData = (await res.json()) as { user?: UserProfile; error?: string };
@@ -390,15 +400,38 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-medium text-navy">
-              <input
-                type="checkbox"
-                checked={digestEnabled}
-                onChange={(e) => setDigestEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
-              />
-              <span>Receive weekly 30-day deadline email digests</span>
-            </label>
+            <div className="space-y-2.5 pt-2 border-t border-lavender-border">
+              <p className="text-xs font-bold text-navy">Notification &amp; Reminder Preferences</p>
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-navy">
+                <input
+                  type="checkbox"
+                  checked={alertSubscription}
+                  onChange={(e) => setAlertSubscription(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
+                />
+                <span>Email alerts when new scholarships are published</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-navy">
+                <input
+                  type="checkbox"
+                  checked={deadlineReminder}
+                  onChange={(e) => setDeadlineReminder(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
+                />
+                <span>Email reminders before saved scholarship deadlines (5 days, 1 day, and on deadline)</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-navy">
+                <input
+                  type="checkbox"
+                  checked={digestEnabled}
+                  onChange={(e) => setDigestEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
+                />
+                <span>Receive weekly 30-day deadline email digests</span>
+              </label>
+            </div>
 
             <button
               type="submit"

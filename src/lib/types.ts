@@ -89,8 +89,33 @@ export interface UserProfile {
   education_level: EducationLevel | '';
   field_of_study: string;
   email_digest_enabled: boolean;
+  alert_subscription_preference: boolean;
+  deadline_reminder_preference: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface NotificationEventRecord {
+  id: string;
+  event_type: 'scholarship_published';
+  scholarship_id: string;
+  scholarship_title: string;
+  provider_name: string;
+  application_deadline: string | null;
+  official_application_url: string | null;
+  created_at: string;
+  processed: boolean;
+}
+
+export interface NotificationHistoryRecord {
+  id: string;
+  student_id: string;
+  scholarship_id: string;
+  reminder_stage: 'new_published' | '5_days' | '1_day' | 'deadline_day';
+  email_address: string;
+  sent_status: 'sent' | 'failed';
+  sent_timestamp: string;
+  error_details: string | null;
 }
 
 export type PartnerPlanId =

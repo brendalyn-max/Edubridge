@@ -83,6 +83,8 @@ export function sanitizeUser(user: StoredUser): UserProfile {
     education_level: user.education_level,
     field_of_study: user.field_of_study,
     email_digest_enabled: user.email_digest_enabled,
+    alert_subscription_preference: user.alert_subscription_preference ?? true,
+    deadline_reminder_preference: user.deadline_reminder_preference ?? true,
     created_at: user.created_at,
     updated_at: user.updated_at,
   };

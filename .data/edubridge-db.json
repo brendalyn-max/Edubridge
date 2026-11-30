@@ -309,6 +309,19 @@
   "recently_viewed": [],
   "opportunity_submissions": [],
   "digest_logs": [],
+  "notification_events": [],
+  "notification_history": [
+    {
+      "id": "nhist-27dcfc59-9907-4fae-9884-b0c4e9751f39",
+      "student_id": "usr-test",
+      "scholarship_id": "sch-qecs-2027",
+      "reminder_stage": "5_days",
+      "email_address": "test@example.com",
+      "sent_status": "sent",
+      "sent_timestamp": "2026-11-30T10:42:21.796Z",
+      "error_details": null
+    }
+  ],
   "meta": {
     "last_weekly_digest_at": null,
     "admin_claimed": false,
