@@ -1,0 +1,129 @@
+export type VerificationStatus = 'verified' | 'unverified' | 'demo';
+export type ScholarshipStatus = 'open' | 'upcoming' | 'expired';
+
+export type EducationLevel =
+  | 'Secondary / A-Level'
+  | 'Diploma / Vocational'
+  | 'Undergraduate'
+  | 'Postgraduate';
+
+export type FundingType =
+  | 'Full Tuition + Stipend'
+  | 'Full Tuition'
+  | 'Partial Tuition'
+  | 'Student Loan / Tuition'
+  | 'Skills Training / Grant';
+
+export interface Scholarship {
+  id: string;
+  slug: string;
+  title: string;
+  provider_name: string;
+  provider_logo_url: string | null;
+  provider_website: string;
+  official_application_url: string | null;
+  description: string;
+  eligibility: string[];
+  benefits: string[];
+  required_documents: string[];
+  education_level: EducationLevel;
+  field_of_study: string;
+  funding_type: FundingType;
+  location: string;
+  application_deadline: string | null;
+  is_rolling: boolean;
+  status: ScholarshipStatus;
+  verification_status: VerificationStatus;
+  last_verified_at: string | null;
+  is_featured: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SubmissionType =
+  | 'incorrect_info'
+  | 'expired_deadline'
+  | 'broken_link'
+  | 'suspicious_scam'
+  | 'new_opportunity';
+
+export interface OpportunitySubmission {
+  id: string;
+  submission_type: SubmissionType;
+  scholarship_name: string;
+  provider_name: string | null;
+  official_website_url: string | null;
+  application_url: string | null;
+  deadline_text: string | null;
+  description: string;
+  contact_email: string | null;
+  submitted_by: string | null;
+  review_status: 'pending' | 'approved' | 'rejected';
+  admin_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface UserProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  role: 'student' | 'admin';
+  education_level: EducationLevel | '';
+  field_of_study: string;
+  email_digest_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScholarshipRecommendation {
+  scholarshipId: string;
+  matchScore: number;
+  matchLabel: string;
+  reason: string;
+  nextStep: string;
+  scholarship?: Scholarship;
+}
+
+export interface DigestLogEntry {
+  id: string;
+  triggered_by: 'cron' | 'admin' | 'student_test';
+  recipient_email: string;
+  user_id: string;
+  scholarship_count: number;
+  scholarship_titles: string[];
+  status: 'sent' | 'skipped_no_api_key' | 'failed';
+  message_id: string | null;
+  error: string | null;
+  created_at: string;
+}
+
+export type ChatModelMode = 'balanced' | 'fast';
+
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
+export interface ChatTurnMessage {
+  role: 'user' | 'model';
+  text: string;
+  modelUsed?: string;
+  groundingSources?: GroundingSource[];
+  timestamp?: string;
+}
+
+export interface ChatApiResponse {
+  reply: string;
+  modelUsed: string;
+  groundingSources: GroundingSource[];
+}
+
+export interface LiveVerifyResponse {
+  summary: string;
+  modelUsed: string;
+  checkedAt: string;
+  groundingSources: GroundingSource[];
+}
+

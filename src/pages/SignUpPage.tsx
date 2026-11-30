@@ -1,0 +1,206 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { UserPlus } from 'lucide-react';
+import { useAuth } from '../lib/auth-context.tsx';
+import type { UserProfile } from '../lib/types.ts';
+import {
+  EDUCATION_LEVELS,
+  FIELDS_OF_STUDY,
+  validatePassword,
+} from '../lib/validation.ts';
+
+export default function SignUpPage() {
+  const navigate = useNavigate();
+  const { setSession } = useAuth();
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [educationLevel, setEducationLevel] = useState('');
+  const [fieldOfStudy, setFieldOfStudy] = useState('');
+  const [emailDigestEnabled, setEmailDigestEnabled] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (fullName.trim().length < 2) {
+      setError('Please enter your full name.');
+      return;
+    }
+    const pwError = validatePassword(password);
+    if (pwError) {
+      setError(pwError);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          email: email.trim(),
+          password,
+          education_level: educationLevel,
+          field_of_study: fieldOfStudy,
+          email_digest_enabled: emailDigestEnabled,
+        }),
+      });
+      const data = (await res.json()) as {
+        token?: string;
+        user?: UserProfile;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        setError(data.error || 'Could not create account.');
+        return;
+      }
+      setSession(data.token, data.user);
+      navigate('/dashboard');
+    } catch {
+      setError('Network error while creating account.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-14">
+      <div className="rounded-3xl border border-lavender-border bg-white p-7 shadow-card sm:p-8">
+        <h1 className="font-heading text-2xl font-bold text-navy">
+          Create Student Account
+        </h1>
+        <p className="mt-1.5 text-xs text-slate-600">
+          Save scholarships, get AI-tailored recommendations, and receive weekly
+          deadline reminders. EduBridge never shares your information with third parties.
+        </p>
+
+        {error && (
+          <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleSignUp(e)} className="mt-5 space-y-4">
+          <div>
+            <label htmlFor="fullName" className="block text-xs font-bold text-navy">
+              Full Name
+            </label>
+            <input
+              id="fullName"
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="email" className="block text-xs font-bold text-navy">
+              Email Address
+            </label>
+            <input
+              id="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="eduLevel" className="block text-xs font-bold text-navy">
+                Education Level
+              </label>
+              <select
+                id="eduLevel"
+                value={educationLevel}
+                onChange={(e) => setEducationLevel(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+              >
+                <option value="">Select (optional)</option>
+                {EDUCATION_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="fieldStudy" className="block text-xs font-bold text-navy">
+                Field of Study
+              </label>
+              <select
+                id="fieldStudy"
+                value={fieldOfStudy}
+                onChange={(e) => setFieldOfStudy(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+              >
+                <option value="">Select (optional)</option>
+                {FIELDS_OF_STUDY.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="password" className="block text-xs font-bold text-navy">
+              Password
+            </label>
+            <input
+              id="password"
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Minimum 8 characters, at least 1 uppercase letter and 1 number.
+            </p>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-lavender-border bg-lavender-surface p-3 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={emailDigestEnabled}
+              onChange={(e) => setEmailDigestEnabled(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
+            />
+            <span>
+              Send me a weekly email digest when my saved scholarships have deadlines
+              approaching within 30 days.
+            </span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+          >
+            <UserPlus className="h-4 w-4" />
+            {loading ? 'Creating account...' : 'Create Account'}
+          </button>
+        </form>
+
+        <p className="mt-5 text-center text-xs text-slate-600">
+          Already have an account?{' '}
+          <Link to="/login" className="font-semibold text-violet-brand hover:underline">
+            Sign In
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}

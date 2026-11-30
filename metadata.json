@@ -1,0 +1,6 @@
+{
+  "name": "EduBridge",
+  "description": "Where Opportunity Meets Potential. Discover verified scholarships, grants, and student financing for Ugandan students with direct links to official application portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
