@@ -320,6 +320,16 @@
       "sent_status": "sent",
       "sent_timestamp": "2026-11-30T10:42:21.796Z",
       "error_details": null
+    },
+    {
+      "id": "nhist-61b9d65e-c222-4b32-aa02-1b139ce083c2",
+      "student_id": "usr-test",
+      "scholarship_id": "sch-qecs-2027",
+      "reminder_stage": "new_published",
+      "email_address": "test@example.com",
+      "sent_status": "sent",
+      "sent_timestamp": "2026-11-30T10:57:05.958Z",
+      "error_details": null
     }
   ],
   "meta": {

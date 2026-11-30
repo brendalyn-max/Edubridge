@@ -583,16 +583,19 @@ async function startServer() {
     res: express.Response,
     next: express.NextFunction
   ) {
+    const expectedSecret = process.env.ZAPIER_WEBHOOK_SECRET?.trim();
+    if (!expectedSecret) {
+      return res.status(503).json({
+        error:
+          'Zapier integration is not configured. The ZAPIER_WEBHOOK_SECRET environment variable is missing or empty.',
+      });
+    }
+
     const secretHeader =
       req.headers['x-zapier-secret'] ||
       req.headers['authorization']?.replace(/^Bearer\s+/i, '');
-    const querySecret = req.query.secret;
-    const expectedSecret =
-      process.env.ZAPIER_WEBHOOK_SECRET || 'edubridge_zapier_secret_2026';
-    if (
-      !secretHeader ||
-      (secretHeader !== expectedSecret && querySecret !== expectedSecret)
-    ) {
+
+    if (!secretHeader || secretHeader !== expectedSecret) {
       return res.status(401).json({
         error: 'Unauthorized: Invalid or missing X-Zapier-Secret authentication header.',
       });
@@ -600,29 +603,68 @@ async function startServer() {
     next();
   }
 
-  // Zapier Workflow 1: Published scholarships and active student subscribers
+  // Zapier Workflow 1: Recipient-level publication notification tasks
   app.get('/api/zapier/published-scholarships', verifyZapierSecret, (_req, res) => {
     const db = getDb();
-    const events = db.notification_events.filter((e) => !e.processed);
-    const subscribers = db.users
-      .filter(
-        (u) =>
-          u.alert_subscription_preference &&
-          u.email &&
-          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)
-      )
-      .map((u) => ({
-        id: u.id,
-        full_name: u.full_name,
-        email: u.email,
-        education_level: u.education_level,
-        field_of_study: u.field_of_study,
-      }));
+    const pendingEvents = db.notification_events.filter((e) => !e.processed);
+    const subscribers = db.users.filter(
+      (u) =>
+        u.alert_subscription_preference &&
+        u.email &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)
+    );
 
-    return res.json({
-      events,
-      subscribers,
-    });
+    const tasks: Array<{
+      event_id: string;
+      scholarship_id: string;
+      scholarship_title: string;
+      provider_name: string;
+      application_deadline: string | null;
+      official_application_url: string | null;
+      student_id: string;
+      student_name: string;
+      student_email: string;
+      reminder_stage: 'new_published';
+    }> = [];
+
+    for (const ev of pendingEvents) {
+      let eventAllSent = true;
+      let eventHasSubscribers = false;
+
+      for (const sub of subscribers) {
+        eventHasSubscribers = true;
+        const alreadySent = db.notification_history.some(
+          (h) =>
+            h.student_id === sub.id &&
+            h.scholarship_id === ev.scholarship_id &&
+            h.reminder_stage === 'new_published' &&
+            h.sent_status === 'sent'
+        );
+
+        if (!alreadySent) {
+          eventAllSent = false;
+          tasks.push({
+            event_id: ev.id,
+            scholarship_id: ev.scholarship_id,
+            scholarship_title: ev.scholarship_title,
+            provider_name: ev.provider_name,
+            application_deadline: ev.application_deadline,
+            official_application_url: ev.official_application_url,
+            student_id: sub.id,
+            student_name: sub.full_name,
+            student_email: sub.email,
+            reminder_stage: 'new_published',
+          });
+        }
+      }
+
+      if ((eventAllSent && eventHasSubscribers) || !eventHasSubscribers) {
+        ev.processed = true;
+        saveDb();
+      }
+    }
+
+    return res.json({ tasks });
   });
 
   // Zapier Workflow 2: Saved scholarship deadline reminders (5 days, 1 day, deadline day)
@@ -694,18 +736,18 @@ async function startServer() {
     return res.json({ reminders: remindersDue });
   });
 
-  // Zapier Notification Logging
+  // Zapier Notification Logging (Recipient-aware & retryable)
   app.post('/api/zapier/log-notification', verifyZapierSecret, (req, res) => {
     const db = getDb();
     const studentId = String(req.body?.student_id ?? '');
     const scholarshipId = String(req.body?.scholarship_id ?? '');
-    const reminderStage = String(req.body?.reminder_stage ?? '');
+    const reminderStage = String(req.body?.reminder_stage ?? 'new_published');
     const emailAddress = String(req.body?.email_address ?? '');
     const sentStatus = req.body?.sent_status === 'failed' ? 'failed' : 'sent';
     const errorDetails = req.body?.error_details ? String(req.body.error_details) : null;
     const eventId = req.body?.event_id ? String(req.body.event_id) : null;
 
-    if (!studentId || !scholarshipId || !reminderStage || !emailAddress) {
+    if (!studentId || !scholarshipId || !emailAddress) {
       return res.status(400).json({ error: 'Missing required notification log fields.' });
     }
 
@@ -720,14 +762,33 @@ async function startServer() {
       error_details: errorDetails,
     });
 
-    if (eventId) {
-      const ev = db.notification_events.find((e) => e.id === eventId);
-      if (ev) ev.processed = true;
-    } else if (reminderStage === 'new_published') {
-      const ev = db.notification_events.find(
-        (e) => e.scholarship_id === scholarshipId && !e.processed
-      );
-      if (ev) ev.processed = true;
+    if (sentStatus === 'sent') {
+      if (reminderStage === 'new_published') {
+        const ev =
+          (eventId ? db.notification_events.find((e) => e.id === eventId) : null) ||
+          db.notification_events.find((e) => e.scholarship_id === scholarshipId && !e.processed);
+
+        if (ev) {
+          const subscribers = db.users.filter(
+            (u) =>
+              u.alert_subscription_preference &&
+              u.email &&
+              /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)
+          );
+          const allSent = subscribers.every((sub) =>
+            db.notification_history.some(
+              (h) =>
+                h.student_id === sub.id &&
+                h.scholarship_id === ev.scholarship_id &&
+                h.reminder_stage === 'new_published' &&
+                h.sent_status === 'sent'
+            )
+          );
+          if (allSent) {
+            ev.processed = true;
+          }
+        }
+      }
     }
 
     saveDb();
