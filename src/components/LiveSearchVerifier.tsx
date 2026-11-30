@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ExternalLink, Globe, Loader2, Search, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
+import MarkdownMessage from './MarkdownMessage.tsx';
 import type { LiveVerifyResponse } from '../lib/types.ts';
 
 interface Props {
@@ -68,13 +69,13 @@ export default function LiveSearchVerifier({
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-brand">
               <Globe className="h-3.5 w-3.5" />
-              Google Search Grounding
+              Live Web Search
             </div>
             <h2 className="mt-1 font-heading text-lg font-bold text-navy">
               Live Web Cycle Verification
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Query current official pages on Google Search for the latest{' '}
+              Query current official pages on the web for the latest{' '}
               {scholarshipTitle ?? 'scholarship'} deadline and application notices.
             </p>
           </div>
@@ -112,14 +113,14 @@ export default function LiveSearchVerifier({
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Grounded via Google Search
+                Grounded via Live Web Search
               </span>
               <span>
                 Checked {new Date(result.checkedAt).toLocaleString()}
               </span>
             </div>
-            <div className="mt-3 whitespace-pre-wrap text-xs leading-relaxed text-navy sm:text-sm">
-              {result.summary}
+            <div className="mt-3">
+              <MarkdownMessage text={result.summary} />
             </div>
 
             {result.groundingSources.length > 0 && (
@@ -159,7 +160,7 @@ export default function LiveSearchVerifier({
         <div>
           <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-brand">
             <Globe className="h-3.5 w-3.5" />
-            Live Web Search · Google Search Grounding
+            Live Web Search · Real-Time Verification
           </p>
           <h2 className="mt-0.5 font-heading text-base font-bold text-navy">
             Verify Live Scholarship Calls &amp; Deadlines Across the Web
@@ -229,13 +230,13 @@ export default function LiveSearchVerifier({
 
       {result && (
         <div className="mt-4 rounded-2xl border border-lavender-border bg-lavender-surface p-4">
-          <div className="whitespace-pre-wrap text-xs leading-relaxed text-navy sm:text-sm">
-            {result.summary}
+          <div className="text-xs leading-relaxed text-navy sm:text-sm">
+            <MarkdownMessage text={result.summary} />
           </div>
           {result.groundingSources.length > 0 && (
             <div className="mt-3 border-t border-lavender-border pt-3">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Sources Returned by Google Search
+                Sources Returned by Live Web Search
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {result.groundingSources.map((src, i) => (

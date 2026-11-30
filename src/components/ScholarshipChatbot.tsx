@@ -3,6 +3,7 @@ import {
   ExternalLink,
   Globe,
   MessageSquare,
+  RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
@@ -10,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
+import MarkdownMessage from './MarkdownMessage.tsx';
 import type {
   ChatApiResponse,
   ChatModelMode,
@@ -19,17 +21,18 @@ import type {
 const STARTER_PROMPTS = [
   'Which scholarships fit a Ugandan undergraduate in STEM?',
   'How do I prepare documents for Chevening or DAAD?',
-  'Check latest 2026/2027 MasterCard Foundation Makerere updates',
+  'What documents do Ugandan students need for university scholarships?',
 ];
 
 export default function ScholarshipChatbot() {
   const { authFetch, user } = useAuth();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChatModelMode>('balanced');
-  const [useWebSearch, setUseWebSearch] = useState(true);
+  const [useWebSearch, setUseWebSearch] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatTurnMessage[]>([
     {
       role: 'model',
@@ -43,22 +46,24 @@ export default function ScholarshipChatbot() {
     if (open && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, open, sending]);
+  }, [messages, open, sending, error]);
 
   const sendMessage = async (textOverride?: string) => {
     const trimmed = (textOverride ?? input).trim();
     if (!trimmed || sending) return;
 
+    const priorMessages = messages;
     const userMsg: ChatTurnMessage = {
       role: 'user',
       text: trimmed,
       timestamp: new Date().toISOString(),
     };
-    const nextThread = [...messages, userMsg];
+    const nextThread = [...priorMessages, userMsg];
     setMessages(nextThread);
     if (!textOverride) setInput('');
     setSending(true);
     setError(null);
+    setFailedPrompt(null);
 
     try {
       const apiMessages = nextThread
@@ -75,10 +80,16 @@ export default function ScholarshipChatbot() {
         }),
       });
 
-      const data = (await res.json()) as Partial<ChatApiResponse> & { error?: string };
-      if (!res.ok || !data.reply) {
+      let data: (Partial<ChatApiResponse> & { error?: string }) | null = null;
+      try {
+        data = (await res.json()) as Partial<ChatApiResponse> & { error?: string };
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data?.reply) {
         throw new Error(
-          data.error || 'Could not reach the Scholarship Advisor right now.'
+          data?.error || 'Could not reach the Scholarship Advisor right now. Please try again.'
         );
       }
 
@@ -89,12 +100,21 @@ export default function ScholarshipChatbot() {
           text: data.reply!,
           modelUsed: data.modelUsed,
           groundingSources: data.groundingSources ?? [],
+          notice: data.notice,
           timestamp: new Date().toISOString(),
         },
       ]);
     } catch (err) {
+      // Revert the unanswered user turn and keep the prompt ready to retry or edit
+      setMessages(priorMessages);
+      if (!textOverride) {
+        setInput(trimmed);
+      }
+      setFailedPrompt(trimmed);
       setError(
-        err instanceof Error ? err.message : 'Unable to send message right now.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to send your message right now. Please try again.'
       );
     } finally {
       setSending(false);
@@ -103,6 +123,7 @@ export default function ScholarshipChatbot() {
 
   const resetChat = () => {
     setError(null);
+    setFailedPrompt(null);
     setMessages([
       {
         role: 'model',
@@ -176,10 +197,9 @@ export default function ScholarshipChatbot() {
         <div className="inline-flex rounded-xl border border-lavender-border bg-white p-0.5">
           <button
             type="button"
-            disabled={useWebSearch}
             onClick={() => setMode('balanced')}
             className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-              mode === 'balanced' || useWebSearch
+              mode === 'balanced'
                 ? 'bg-violet-brand text-white'
                 : 'text-slate-600 hover:text-navy'
             }`}
@@ -188,10 +208,9 @@ export default function ScholarshipChatbot() {
           </button>
           <button
             type="button"
-            disabled={useWebSearch}
             onClick={() => setMode('fast')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition disabled:opacity-50 ${
-              mode === 'fast' && !useWebSearch
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition ${
+              mode === 'fast'
                 ? 'bg-violet-brand text-white'
                 : 'text-slate-600 hover:text-navy'
             }`}
@@ -229,20 +248,30 @@ export default function ScholarshipChatbot() {
             }`}
           >
             <div
-              className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-xs ${
+              className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-xs ${
                 msg.role === 'user'
-                  ? 'bg-violet-brand text-white'
+                  ? 'whitespace-pre-wrap bg-violet-brand text-white'
                   : 'border border-lavender-border bg-white text-navy'
               }`}
             >
-              {msg.text}
+              {msg.role === 'model' ? (
+                <MarkdownMessage text={msg.text} />
+              ) : (
+                msg.text
+              )}
+
+              {msg.notice && (
+                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  {msg.notice}
+                </p>
+              )}
 
               {msg.role === 'model' &&
                 msg.groundingSources &&
                 msg.groundingSources.length > 0 && (
                   <div className="mt-2.5 border-t border-lavender-border pt-2">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Google Search Sources
+                      Live Web Sources
                     </p>
                     <ul className="mt-1.5 space-y-1">
                       {msg.groundingSources.slice(0, 5).map((src, i) => (
@@ -262,15 +291,10 @@ export default function ScholarshipChatbot() {
                   </div>
                 )}
             </div>
-            {msg.modelUsed && (
-              <span className="mt-1 px-1 text-[10px] text-slate-400">
-                {msg.modelUsed}
-              </span>
-            )}
           </div>
         ))}
 
-        {messages.length === 1 && (
+        {messages.length === 1 && !sending && (
           <div className="space-y-1.5 pt-1">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
               Suggested Questions
@@ -301,9 +325,19 @@ export default function ScholarshipChatbot() {
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+            className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
           >
-            {error}
+            <p>{error}</p>
+            {failedPrompt && (
+              <button
+                type="button"
+                onClick={() => void sendMessage(failedPrompt)}
+                className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-800"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Retry message
+              </button>
+            )}
           </div>
         )}
       </div>

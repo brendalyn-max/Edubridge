@@ -213,6 +213,7 @@ export interface ChatTurnMessage {
   text: string;
   modelUsed?: string;
   groundingSources?: GroundingSource[];
+  notice?: string;
   timestamp?: string;
 }
 
@@ -220,6 +221,7 @@ export interface ChatApiResponse {
   reply: string;
   modelUsed: string;
   groundingSources: GroundingSource[];
+  notice?: string;
 }
 
 export interface LiveVerifyResponse {

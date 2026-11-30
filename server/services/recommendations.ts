@@ -1,23 +1,7 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
 import { isScholarshipPubliclyVisible } from '../store.ts';
 import type { Scholarship, ScholarshipRecommendation } from '../../src/lib/types.ts';
-
-function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    throw new Error(
-      'GEMINI_API_KEY is not configured. Add your Gemini API key in Settings > Secrets to enable AI scholarship recommendations.'
-    );
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
+import { getAiClient, parseGeminiError, withGeminiRetry } from './geminiClient.ts';
 
 export async function generateScholarshipRecommendations(params: {
   educationLevel: string;
@@ -58,7 +42,7 @@ export async function generateScholarshipRecommendations(params: {
 
   const prompt = [
     'You are the EduBridge scholarship matching advisor for Ugandan students.',
-    `Student Profile:`,
+    'Student Profile:',
     `- Education Level: ${educationLevel}`,
     `- Field of Study: ${fieldOfStudy}`,
     '',
@@ -70,39 +54,65 @@ export async function generateScholarshipRecommendations(params: {
     'Only use exact scholarship IDs present in the database above. Never invent IDs or scholarships.',
   ].join('\n');
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'Be concise, factual, and encouraging. Ground every reason strictly in the provided scholarship attributes and student profile.',
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          recommendations: {
-            type: Type.ARRAY,
-            items: {
+  const callModel = (model: string) =>
+    withGeminiRetry(
+      () =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'Be concise, factual, and encouraging. Ground every reason strictly in the provided scholarship attributes and student profile.',
+            responseMimeType: 'application/json',
+            responseSchema: {
               type: Type.OBJECT,
               properties: {
-                scholarshipId: { type: Type.STRING },
-                matchScore: { type: Type.INTEGER },
-                matchLabel: { type: Type.STRING },
-                reason: { type: Type.STRING },
-                nextStep: { type: Type.STRING },
+                recommendations: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      scholarshipId: { type: Type.STRING },
+                      matchScore: { type: Type.INTEGER },
+                      matchLabel: { type: Type.STRING },
+                      reason: { type: Type.STRING },
+                      nextStep: { type: Type.STRING },
+                    },
+                    required: ['scholarshipId', 'matchScore', 'matchLabel', 'reason', 'nextStep'],
+                  },
+                },
               },
-              required: ['scholarshipId', 'matchScore', 'matchLabel', 'reason', 'nextStep'],
+              required: ['recommendations'],
             },
           },
-        },
-        required: ['recommendations'],
-      },
-    },
-  });
+        }),
+      1
+    );
 
-  const rawText = (response.text ?? '').trim();
-  if (!rawText) {
-    throw new Error('The recommendation service returned an empty response.');
+  const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+  let rawText = '';
+  let lastErr: unknown;
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    try {
+      const response = await callModel(modelsToTry[i]);
+      rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        throw new Error('The recommendation service returned an empty response.');
+      }
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      const parsedErr = parseGeminiError(err);
+      if (i === modelsToTry.length - 1 || !parsedErr.isQuotaOrUnavailable) {
+        throw new Error(parsedErr.userMessage);
+      }
+    }
+  }
+
+  if (lastErr) {
+    throw new Error(parseGeminiError(lastErr).userMessage);
   }
 
   let parsed: { recommendations?: ScholarshipRecommendation[] };

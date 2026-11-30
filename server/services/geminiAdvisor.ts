@@ -1,22 +1,7 @@
-import { GoogleGenAI, type Content, type GenerateContentResponse } from '@google/genai';
+import type { Content, GenerateContentResponse } from '@google/genai';
 import type { ChatModelMode, GroundingSource, Scholarship } from '../../src/lib/types.ts';
-
-function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    throw new Error(
-      'GEMINI_API_KEY is not configured. Add your Gemini API key in Settings > Secrets to use EduBridge AI Advisor and Live Search Verification.'
-    );
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
+import { getAiClient, parseGeminiError, withGeminiRetry } from './geminiClient.ts';
+import { performLiveWebSearch } from './webSearch.ts';
 
 function extractGroundingSources(response: GenerateContentResponse): GroundingSource[] {
   const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
@@ -38,6 +23,68 @@ function extractGroundingSources(response: GenerateContentResponse): GroundingSo
   return sources;
 }
 
+function normalizeConversationMessages(
+  messages: Array<{ role: 'user' | 'model'; text: string }>
+): Array<{ role: 'user' | 'model'; text: string }> {
+  const cleaned = messages
+    .map((m) => ({
+      role: m.role,
+      text: m.text.trim(),
+    }))
+    .filter((m) => m.text.length > 0);
+
+  // Drop leading 'model' greeting turns so Gemini history always starts with 'user'
+  while (cleaned.length > 0 && cleaned[0].role === 'model') {
+    cleaned.shift();
+  }
+
+  // Merge consecutive messages with the same role to guarantee strict user/model alternation
+  const alternating: Array<{ role: 'user' | 'model'; text: string }> = [];
+  for (const turn of cleaned) {
+    const prev = alternating[alternating.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.text = `${prev.text}\n\n${turn.text}`;
+    } else {
+      alternating.push({ ...turn });
+    }
+  }
+
+  return alternating;
+}
+
+function formatLiveWebResultsForPrompt(params: {
+  results: Array<{ title: string; uri: string; snippet: string }>;
+  officialPage: {
+    url: string;
+    reachable: boolean;
+    statusCode?: number;
+    pageTitle?: string;
+    excerpt?: string;
+  } | null;
+}): string {
+  const parts: string[] = [];
+
+  if (params.officialPage) {
+    parts.push(
+      `Official Portal Check (${params.officialPage.url}): reachable=${params.officialPage.reachable}${
+        params.officialPage.statusCode ? `, status=${params.officialPage.statusCode}` : ''
+      }${params.officialPage.pageTitle ? `, title="${params.officialPage.pageTitle}"` : ''}`
+    );
+    if (params.officialPage.excerpt) {
+      parts.push(`Official Page Excerpt: ${params.officialPage.excerpt}`);
+    }
+  }
+
+  if (params.results.length > 0) {
+    parts.push('Live Web Search Results:');
+    for (const r of params.results) {
+      parts.push(`- ${r.title} (${r.uri}): ${r.snippet || 'No snippet available.'}`);
+    }
+  }
+
+  return parts.join('\n');
+}
+
 export async function runScholarshipAdvisorChat(params: {
   messages: Array<{ role: 'user' | 'model'; text: string }>;
   mode: ChatModelMode;
@@ -52,33 +99,30 @@ export async function runScholarshipAdvisorChat(params: {
   reply: string;
   modelUsed: string;
   groundingSources: GroundingSource[];
+  notice?: string;
 }> {
   const { messages, mode, useWebSearch, catalogSnapshot, studentContext } = params;
-  if (messages.length === 0) {
+  const normalized = normalizeConversationMessages(messages);
+
+  if (normalized.length === 0) {
     throw new Error('Please enter a message to start the conversation.');
   }
 
-  const lastMessage = messages[messages.length - 1];
-  if (lastMessage.role !== 'user' || !lastMessage.text.trim()) {
-    throw new Error('The latest message must be a non-empty user prompt.');
+  const lastMessage = normalized[normalized.length - 1];
+  if (lastMessage.role !== 'user' || !lastMessage.text) {
+    throw new Error('Please enter a non-empty question for the Scholarship Advisor.');
   }
 
   const ai = getAiClient();
-  // Live Google Search grounding uses gemini-4-hydrogen; fast non-grounded replies use gemini-3.1-flash-lite.
-  const model = useWebSearch
-    ? 'gemini-4-hydrogen'
-    : mode === 'fast'
-      ? 'gemini-3.1-flash-lite'
-      : 'gemini-4-hydrogen';
 
   const catalogDigest = catalogSnapshot
     .filter((s) => s.status !== 'expired')
-    .slice(0, 12)
+    .slice(0, 15)
     .map(
       (s) =>
         `- ${s.title} (${s.provider_name}) | Level: ${s.education_level} | Field: ${s.field_of_study} | Funding: ${s.funding_type} | Deadline: ${
           s.is_rolling ? 'Rolling' : s.application_deadline ?? 'Check portal'
-        } | Verification: ${s.verification_status} | Slug: /scholarships/${s.slug}`
+        } | Verification: ${s.verification_status} | Path: /scholarships/${s.slug}`
     )
     .join('\n');
 
@@ -89,7 +133,7 @@ export async function runScholarshipAdvisorChat(params: {
         }, Field of Study: ${studentContext.fieldOfStudy || 'Not specified'}.`
       : 'Student is browsing as a guest or has not completed their profile.';
 
-  const systemInstruction = [
+  const baseSystemInstruction = [
     'You are the EduBridge Scholarship Advisor, a warm, knowledgeable, practical guidance assistant for Ugandan students seeking verified local and international scholarships.',
     'Keep responses concise, structured with short clear bullet points when helpful, and grounded in truth.',
     'Never promise or guarantee scholarship awards, and always remind students to verify final requirements on the official provider portal before submitting documents.',
@@ -100,34 +144,161 @@ export async function runScholarshipAdvisorChat(params: {
     catalogDigest || 'No active scholarships listed.',
   ].join('\n');
 
-  const priorHistory: Content[] = messages.slice(0, -1).map((m) => ({
+  const priorHistory: Content[] = normalized.slice(0, -1).map((m) => ({
     role: m.role,
     parts: [{ text: m.text }],
   }));
 
-  const chat = ai.chats.create({
-    model,
-    history: priorHistory,
-    config: {
-      systemInstruction,
-      ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
-    },
-  });
+  const sendWithModel = async (
+    targetModel: string,
+    enableNativeSearch: boolean,
+    extraContext?: string,
+    retries = 1
+  ) => {
+    const sysInstruction = extraContext
+      ? `${baseSystemInstruction}\n\n${extraContext}`
+      : baseSystemInstruction;
+    return withGeminiRetry(async () => {
+      const chat = ai.chats.create({
+        model: targetModel,
+        history: priorHistory,
+        config: {
+          systemInstruction: sysInstruction,
+          ...(enableNativeSearch ? { tools: [{ googleSearch: {} }] } : {}),
+        },
+      });
+      return chat.sendMessage({
+        message: lastMessage.text,
+      });
+    }, retries);
+  };
 
-  const response = await chat.sendMessage({
-    message: lastMessage.text.trim(),
-  });
+  const preferredModel = mode === 'fast' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
 
-  const reply = (response.text ?? '').trim();
-  if (!reply) {
-    throw new Error('The AI advisor returned an empty response. Please try rephrasing your question.');
+  if (useWebSearch) {
+    // 1) Try native Gemini Google Search Grounding once on preferred model (fast fail to live search fallback)
+    let lastNativeErr: unknown;
+    let shouldTryServerWebSearch = false;
+
+    try {
+      const response = await sendWithModel(preferredModel, true, undefined, 0);
+      const reply = (response.text ?? '').trim();
+      if (!reply) {
+        throw new Error(
+          'The AI advisor returned an empty response. Please try rephrasing your question.'
+        );
+      }
+      return {
+        reply,
+        modelUsed: preferredModel,
+        groundingSources: extractGroundingSources(response),
+      };
+    } catch (err) {
+      lastNativeErr = err;
+      const parsed = parseGeminiError(err);
+      if (!parsed.isQuotaOrUnavailable) {
+        throw new Error(parsed.userMessage);
+      }
+      shouldTryServerWebSearch = true;
+    }
+
+    // 2) Live server web search + real Gemini synthesis (uses flash-lite first if primary failed)
+    if (shouldTryServerWebSearch) {
+      const liveSearch = await performLiveWebSearch(lastMessage.text);
+      const textModels =
+        preferredModel === 'gemini-4-hydrogen'
+          ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']
+          : ['gemini-3.1-flash-lite'];
+
+      if (liveSearch.results.length > 0) {
+        const webContext = [
+          'Live Web Search Results retrieved right now (use these factual snippets and URLs to answer accurately; cite only URLs listed here or EduBridge /scholarships paths):',
+          formatLiveWebResultsForPrompt({
+            results: liveSearch.results,
+            officialPage: liveSearch.officialPage,
+          }),
+        ].join('\n');
+
+        for (let i = 0; i < textModels.length; i++) {
+          try {
+            const response = await sendWithModel(textModels[i], false, webContext, 1);
+            const reply = (response.text ?? '').trim();
+            if (!reply) {
+              throw new Error('The AI advisor returned an empty response.');
+            }
+            return {
+              reply,
+              modelUsed: textModels[i],
+              groundingSources: liveSearch.sources,
+            };
+          } catch (err) {
+            lastNativeErr = err;
+            const parsed = parseGeminiError(err);
+            if (i === textModels.length - 1 || !parsed.isQuotaOrUnavailable) {
+              throw new Error(parsed.userMessage);
+            }
+          }
+        }
+      }
+
+      // 3) Fallback if web search returned no results: directory-only with clear notice
+      for (let i = 0; i < textModels.length; i++) {
+        try {
+          const response = await sendWithModel(textModels[i], false, undefined, 1);
+          const reply = (response.text ?? '').trim();
+          if (!reply) {
+            throw new Error('The AI advisor returned an empty response.');
+          }
+          return {
+            reply,
+            modelUsed: textModels[i],
+            groundingSources: [],
+            notice:
+              'Live Web Search returned no reachable results right now, so this answer is based on EduBridge’s verified directory.',
+          };
+        } catch (err) {
+          lastNativeErr = err;
+          const parsed = parseGeminiError(err);
+          if (i === textModels.length - 1 || !parsed.isQuotaOrUnavailable) {
+            throw new Error(parsed.userMessage);
+          }
+        }
+      }
+      throw new Error(parseGeminiError(lastNativeErr).userMessage);
+    }
   }
 
-  return {
-    reply,
-    modelUsed: model,
-    groundingSources: useWebSearch ? extractGroundingSources(response) : [],
-  };
+  // Standard (non-web-search) chat path
+  const models =
+    preferredModel === 'gemini-3.1-flash-lite'
+      ? ['gemini-3.1-flash-lite']
+      : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+
+  let lastErr: unknown;
+  for (let i = 0; i < models.length; i++) {
+    try {
+      const response = await sendWithModel(models[i], false, undefined, i === 0 ? 0 : 1);
+      const reply = (response.text ?? '').trim();
+      if (!reply) {
+        throw new Error(
+          'The AI advisor returned an empty response. Please try rephrasing your question.'
+        );
+      }
+      return {
+        reply,
+        modelUsed: models[i],
+        groundingSources: [],
+      };
+    } catch (err) {
+      lastErr = err;
+      const parsed = parseGeminiError(err);
+      if (i === models.length - 1 || !parsed.isQuotaOrUnavailable) {
+        throw new Error(parsed.userMessage);
+      }
+    }
+  }
+
+  throw new Error(parseGeminiError(lastErr).userMessage);
 }
 
 export async function verifyScholarshipWithGoogleSearch(params: {
@@ -142,7 +313,6 @@ export async function verifyScholarshipWithGoogleSearch(params: {
   groundingSources: GroundingSource[];
 }> {
   const ai = getAiClient();
-  const model = 'gemini-4-hydrogen';
 
   const prompt = params.scholarship
     ? [
@@ -158,25 +328,101 @@ export async function verifyScholarshipWithGoogleSearch(params: {
         .filter(Boolean)
         .join('\n');
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are a careful scholarship research assistant for Ugandan students. Use Google Search results to report accurate, current dates and official portals. Never fabricate deadlines or URLs.',
-      tools: [{ googleSearch: {} }],
-    },
-  });
+  let lastErr: unknown;
+  let tryServerWebSearch = false;
 
-  const summary = (response.text ?? '').trim();
-  if (!summary) {
-    throw new Error('Live Google Search verification returned no text summary.');
+  // 1) Try native Gemini Google Search Grounding once (fast fallback if 429/503)
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are a careful scholarship research assistant for Ugandan students. Use Google Search results to report accurate, current dates and official portals. Never fabricate deadlines or URLs.',
+        tools: [{ googleSearch: {} }],
+      },
+    });
+    const summary = (response.text ?? '').trim();
+    if (!summary) {
+      throw new Error('Live web verification returned no text summary.');
+    }
+    return {
+      summary,
+      modelUsed: 'gemini-4-hydrogen',
+      checkedAt: new Date().toISOString(),
+      groundingSources: extractGroundingSources(response),
+    };
+  } catch (err) {
+    lastErr = err;
+    const parsed = parseGeminiError(err);
+    if (!parsed.isQuotaOrUnavailable) {
+      throw new Error(parsed.userMessage);
+    }
+    tryServerWebSearch = true;
   }
 
-  return {
-    summary,
-    modelUsed: model,
-    checkedAt: new Date().toISOString(),
-    groundingSources: extractGroundingSources(response),
-  };
+  // 2) Live server web search + official portal check + real Gemini synthesis
+  if (tryServerWebSearch) {
+    const searchQuery = params.scholarship
+      ? `${params.scholarship.title} ${params.scholarship.provider_name} scholarship 2026 2027`
+      : [params.query, params.providerName].filter(Boolean).join(' ');
+
+    const officialUrl =
+      params.scholarship?.official_application_url ||
+      params.scholarship?.provider_website ||
+      params.officialWebsite ||
+      null;
+
+    const liveSearch = await performLiveWebSearch(searchQuery, officialUrl);
+    if (liveSearch.results.length > 0 || liveSearch.officialPage?.reachable) {
+      const webEvidence = formatLiveWebResultsForPrompt({
+        results: liveSearch.results,
+        officialPage: liveSearch.officialPage,
+      });
+
+      const synthesisPrompt = [
+        prompt,
+        '',
+        'Retrieved Live Web Evidence (strictly base your verification findings on these live results; do not invent dates or URLs):',
+        webEvidence,
+      ].join('\n');
+
+      const synthesisModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+      for (let i = 0; i < synthesisModels.length; i++) {
+        const model = synthesisModels[i];
+        try {
+          const response = await withGeminiRetry(
+            () =>
+              ai.models.generateContent({
+                model,
+                contents: synthesisPrompt,
+                config: {
+                  systemInstruction:
+                    'You are a careful scholarship research assistant for Ugandan students. Summarize what the retrieved live web search results and official portal check show about cycle status, deadlines, eligibility, and official URLs. Never fabricate dates or links.',
+                },
+              }),
+            1
+          );
+          const summary = (response.text ?? '').trim();
+          if (!summary) {
+            throw new Error('Live web verification returned no text summary.');
+          }
+          return {
+            summary,
+            modelUsed: model,
+            checkedAt: new Date().toISOString(),
+            groundingSources: liveSearch.sources,
+          };
+        } catch (err) {
+          lastErr = err;
+          const parsed = parseGeminiError(err);
+          if (i === synthesisModels.length - 1 || !parsed.isQuotaOrUnavailable) {
+            throw new Error(parsed.userMessage);
+          }
+        }
+      }
+    }
+  }
+
+  throw new Error(parseGeminiError(lastErr).userMessage);
 }
