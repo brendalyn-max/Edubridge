@@ -4,7 +4,9 @@ import type {
   DigestLogEntry,
   EducationLevel,
   OpportunitySubmission,
+  PartnerOrganization,
   Scholarship,
+  UserRole,
 } from '../src/lib/types.ts';
 
 export interface StoredUser {
@@ -13,12 +15,18 @@ export interface StoredUser {
   email: string;
   password_hash: string;
   password_salt: string;
-  role: 'student' | 'admin';
+  role: UserRole;
+  partner_id?: string | null;
   education_level: EducationLevel | '';
   field_of_study: string;
   email_digest_enabled: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface StoredPartner extends PartnerOrganization {
+  invite_code_hash: string;
+  invite_code_salt: string;
 }
 
 export interface SavedScholarshipRecord {
@@ -37,6 +45,7 @@ export interface RecentlyViewedRecord {
 
 export interface DatabaseState {
   users: StoredUser[];
+  partners: StoredPartner[];
   scholarships: Scholarship[];
   saved_scholarships: SavedScholarshipRecord[];
   recently_viewed: RecentlyViewedRecord[];
@@ -367,6 +376,7 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
 function createInitialState(): DatabaseState {
   return {
     users: [],
+    partners: [],
     scholarships: SEED_SCHOLARSHIPS,
     saved_scholarships: [],
     recently_viewed: [],
@@ -393,6 +403,7 @@ export function getDb(): DatabaseState {
       const initial = createInitialState();
       cachedState = {
         users: Array.isArray(parsed.users) ? parsed.users : initial.users,
+        partners: Array.isArray(parsed.partners) ? parsed.partners : [],
         scholarships:
           Array.isArray(parsed.scholarships) && parsed.scholarships.length > 0
             ? parsed.scholarships

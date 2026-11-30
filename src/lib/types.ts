@@ -36,6 +36,7 @@ export interface Scholarship {
   verification_status: VerificationStatus;
   last_verified_at: string | null;
   is_featured: boolean;
+  partner_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -65,14 +66,58 @@ export interface OpportunitySubmission {
   created_at: string;
 }
 
+export type UserRole = 'student' | 'partner' | 'admin';
+
 export interface UserProfile {
   id: string;
   full_name: string;
   email: string;
-  role: 'student' | 'admin';
+  role: UserRole;
+  partner_id?: string | null;
   education_level: EducationLevel | '';
   field_of_study: string;
   email_digest_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PartnerPlanId =
+  | 'community_free'
+  | 'growth_monthly'
+  | 'enterprise_annual';
+
+export type PartnerOrgType =
+  | 'University'
+  | 'Foundation / NGO'
+  | 'Government / Ministry'
+  | 'Corporate Sponsor'
+  | 'International Agency';
+
+export type PartnerBillingStatus =
+  | 'active'
+  | 'trial'
+  | 'pending_payment'
+  | 'suspended';
+
+export type PartnerOnboardingStatus = 'invited' | 'active' | 'suspended';
+
+export interface PartnerOrganization {
+  id: string;
+  organization_name: string;
+  organization_type: PartnerOrgType;
+  official_website: string;
+  contact_name: string;
+  contact_email: string;
+  plan_id: PartnerPlanId;
+  billing_cycle: 'monthly' | 'annual';
+  billing_status: PartnerBillingStatus;
+  onboarding_status: PartnerOnboardingStatus;
+  max_active_listings: number | null;
+  featured_slots: number;
+  invite_code_preview: string;
+  notes: string | null;
+  onboarded_by: string;
+  claimed_user_id: string | null;
   created_at: string;
   updated_at: string;
 }

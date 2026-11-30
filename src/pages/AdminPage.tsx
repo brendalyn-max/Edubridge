@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
+  Building2,
+  Check,
   CheckCircle2,
+  Copy,
+  CreditCard,
   Edit3,
   ExternalLink,
   Globe,
@@ -9,8 +13,10 @@ import {
   Loader2,
   Mail,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
@@ -18,10 +24,16 @@ import type {
   DigestLogEntry,
   LiveVerifyResponse,
   OpportunitySubmission,
+  PartnerBillingStatus,
+  PartnerOnboardingStatus,
+  PartnerOrgType,
+  PartnerOrganization,
+  PartnerPlanId,
   Scholarship,
   UserProfile,
 } from '../lib/types.ts';
 import { useAuth } from '../lib/auth-context.tsx';
+import { formatUgx, getPartnerPlan, PARTNER_PRICING_PLANS } from '../lib/pricing.ts';
 import {
   EDUCATION_LEVELS,
   FUNDING_TYPES,
@@ -37,6 +49,8 @@ interface AdminStatusResponse {
 interface AdminDataResponse {
   scholarships: Scholarship[];
   submissions: OpportunitySubmission[];
+  partners: PartnerOrganization[];
+  partnerListingCounts: Record<string, number>;
   digestLogs: DigestLogEntry[];
   eligibleRecipients: Array<{
     userId: string;
@@ -48,6 +62,30 @@ interface AdminDataResponse {
   resendConfigured: boolean;
 }
 
+const PARTNER_ORG_TYPES: PartnerOrgType[] = [
+  'University',
+  'Foundation / NGO',
+  'Government / Ministry',
+  'Corporate Sponsor',
+  'International Agency',
+];
+
+const BILLING_STATUS_OPTIONS: Array<{ value: PartnerBillingStatus; label: string }> = [
+  { value: 'active', label: 'Active' },
+  { value: 'trial', label: 'Trial' },
+  { value: 'pending_payment', label: 'Pending Payment' },
+  { value: 'suspended', label: 'Suspended' },
+];
+
+const ONBOARDING_STATUS_OPTIONS: Array<{
+  value: PartnerOnboardingStatus;
+  label: string;
+}> = [
+  { value: 'invited', label: 'Invited' },
+  { value: 'active', label: 'Active' },
+  { value: 'suspended', label: 'Suspended' },
+];
+
 export default function AdminPage() {
   const { user, authFetch, setSession } = useAuth();
 
@@ -57,11 +95,12 @@ export default function AdminPage() {
   const [claiming, setClaiming] = useState(false);
 
   const [data, setData] = useState<AdminDataResponse | null>(null);
-  const [tab, setTab] = useState<'scholarships' | 'submissions' | 'digest'>(
-    'scholarships'
-  );
+  const [tab, setTab] = useState<
+    'scholarships' | 'partners' | 'submissions' | 'digest'
+  >('scholarships');
   const [editing, setEditing] = useState<Scholarship | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showPartnerForm, setShowPartnerForm] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [verifyingTargetId, setVerifyingTargetId] = useState<string | null>(null);
@@ -71,6 +110,26 @@ export default function AdminPage() {
     data?: LiveVerifyResponse;
     error?: string;
   } | null>(null);
+
+  const [inviteBanner, setInviteBanner] = useState<{
+    organizationName: string;
+    inviteCode: string;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'code' | 'link' | null>(null);
+
+  // Partner Onboarding Form Controlled State
+  const [orgName, setOrgName] = useState('');
+  const [orgType, setOrgType] = useState<PartnerOrgType>('University');
+  const [orgWebsite, setOrgWebsite] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [partnerPlanId, setPartnerPlanId] = useState<PartnerPlanId>('growth_monthly');
+  const [partnerBillingCycle, setPartnerBillingCycle] = useState<'monthly' | 'annual'>(
+    'monthly'
+  );
+  const [partnerBillingStatus, setPartnerBillingStatus] =
+    useState<PartnerBillingStatus>('active');
+  const [partnerNotes, setPartnerNotes] = useState('');
 
   // Scholarship Form Controlled State
   const [title, setTitle] = useState('');
@@ -365,10 +424,130 @@ export default function AdminPage() {
     }
   };
 
+  const handleCreatePartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    setBusy(true);
+    try {
+      const res = await authFetch('/api/admin/partners', {
+        method: 'POST',
+        body: JSON.stringify({
+          organization_name: orgName,
+          organization_type: orgType,
+          official_website: orgWebsite,
+          contact_name: contactName,
+          contact_email: contactEmail,
+          plan_id: partnerPlanId,
+          billing_cycle: partnerBillingCycle,
+          billing_status: partnerBillingStatus,
+          notes: partnerNotes,
+        }),
+      });
+      const resData = (await res.json()) as {
+        partner?: PartnerOrganization;
+        inviteCode?: string;
+        error?: string;
+      };
+      if (!res.ok || !resData.partner || !resData.inviteCode) {
+        setMsg(resData.error || 'Could not onboard partner organization.');
+        return;
+      }
+      setInviteBanner({
+        organizationName: resData.partner.organization_name,
+        inviteCode: resData.inviteCode,
+      });
+      setMsg(
+        `Onboarded ${resData.partner.organization_name}. Share the one-time invite code below so they can claim their Partner Portal.`
+      );
+      setOrgName('');
+      setOrgWebsite('');
+      setContactName('');
+      setContactEmail('');
+      setPartnerNotes('');
+      setShowPartnerForm(false);
+      setTab('partners');
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdatePartner = async (
+    partnerId: string,
+    patch: Partial<{
+      plan_id: PartnerPlanId;
+      billing_cycle: 'monthly' | 'annual';
+      billing_status: PartnerBillingStatus;
+      onboarding_status: PartnerOnboardingStatus;
+    }>
+  ) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(`/api/admin/partners/${encodeURIComponent(partnerId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      const resData = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not update partner organization.');
+        return;
+      }
+      setMsg('Partner pricing and onboarding settings updated.');
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegenerateInviteCode = async (partnerId: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(
+        `/api/admin/partners/${encodeURIComponent(partnerId)}/regenerate-code`,
+        { method: 'POST' }
+      );
+      const resData = (await res.json()) as {
+        partner?: PartnerOrganization;
+        inviteCode?: string;
+        error?: string;
+      };
+      if (!res.ok || !resData.partner || !resData.inviteCode) {
+        setMsg(resData.error || 'Could not regenerate invite code.');
+        return;
+      }
+      setInviteBanner({
+        organizationName: resData.partner.organization_name,
+        inviteCode: resData.inviteCode,
+      });
+      setMsg(`Generated fresh invite code for ${resData.partner.organization_name}.`);
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyInvite = async (kind: 'code' | 'link', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(kind);
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      setMsg(`Copy manually: ${value}`);
+    }
+  };
+
   const scholarships = data?.scholarships ?? [];
   const submissions = data?.submissions ?? [];
+  const partners = data?.partners ?? [];
+  const partnerListingCounts = data?.partnerListingCounts ?? {};
   const digestLogs = data?.digestLogs ?? [];
   const eligibleRecipients = data?.eligibleRecipients ?? [];
+
+  const partnerInviteUrl = inviteBanner
+    ? `${window.location.origin}/partner?code=${encodeURIComponent(inviteBanner.inviteCode)}`
+    : '';
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -378,20 +557,35 @@ export default function AdminPage() {
             Protected Administration
           </p>
           <h1 className="mt-1 font-heading text-2xl font-bold text-navy sm:text-3xl">
-            EduBridge Verification &amp; Digest Console
+            EduBridge Verification, Partners &amp; Digest Console
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            populateForm(null);
-            setShowForm((s) => !s);
-          }}
-          className="inline-flex items-center gap-2 self-start rounded-xl bg-violet-brand px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover sm:self-auto"
-        >
-          <Plus className="h-4 w-4" />
-          Add Scholarship
-        </button>
+        <div className="flex flex-wrap gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('partners');
+              setShowForm(false);
+              setShowPartnerForm((p) => !p);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-lavender-border bg-white px-4 py-2.5 text-xs font-semibold text-navy hover:bg-lavender-surface"
+          >
+            <Building2 className="h-4 w-4 text-violet-brand" />
+            Onboard Partner
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              populateForm(null);
+              setShowPartnerForm(false);
+              setShowForm((s) => !s);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-violet-brand px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover"
+          >
+            <Plus className="h-4 w-4" />
+            Add Scholarship
+          </button>
+        </div>
       </div>
 
       {msg && (
@@ -584,6 +778,60 @@ export default function AdminPage() {
         </form>
       )}
 
+      {inviteBanner && (
+        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-xs text-emerald-950">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-heading text-sm font-bold text-emerald-900">
+                One-Time Partner Invite Ready · {inviteBanner.organizationName}
+              </p>
+              <p className="mt-1 text-emerald-800">
+                Copy and share this invite code or direct link now. For security, only a
+                masked preview is stored once you dismiss this banner.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInviteBanner(null)}
+              aria-label="Dismiss invite banner"
+              className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <span className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 font-mono text-sm font-bold text-navy">
+              {inviteBanner.inviteCode}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyInvite('code', inviteBanner.inviteCode)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white hover:bg-emerald-800"
+            >
+              {copiedKey === 'code' ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedKey === 'code' ? 'Copied Code' : 'Copy Code'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyInvite('link', partnerInviteUrl)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 font-semibold text-emerald-900 hover:bg-emerald-100"
+            >
+              {copiedKey === 'link' ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedKey === 'link' ? 'Copied Portal Link' : 'Copy Direct Invite Link'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="mt-8 flex flex-wrap gap-2 border-b border-lavender-border pb-3">
         <button
@@ -596,6 +844,18 @@ export default function AdminPage() {
           }`}
         >
           Scholarships ({scholarships.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('partners')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${
+            tab === 'partners'
+              ? 'bg-navy text-white'
+              : 'border border-lavender-border bg-white text-slate-600'
+          }`}
+        >
+          <Building2 className="h-3.5 w-3.5" />
+          Partners &amp; Pricing ({partners.length})
         </button>
         <button
           type="button"
@@ -640,6 +900,11 @@ export default function AdminPage() {
                   <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-700">
                     {s.verification_status}
                   </span>
+                  {s.partner_id && (
+                    <span className="rounded-lg bg-gold-brand/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                      Partner Portal
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 truncate text-xs text-slate-500">
                   {s.provider_name} · Apply URL: {s.official_application_url ?? 'Missing'}{' '}
@@ -707,6 +972,391 @@ export default function AdminPage() {
               </div>
             </div>
           ))}
+        </div>
+      ) : tab === 'partners' ? (
+        <div className="mt-6 space-y-6">
+          {/* KPI Summary Cards */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <Users className="h-4 w-4 text-violet-brand" />
+                Total Onboarded Partners
+              </div>
+              <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
+                {partners.length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                Active Workspaces
+              </div>
+              <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
+                {partners.filter((p) => p.onboarding_status === 'active').length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <KeyRound className="h-4 w-4 text-amber-600" />
+                Pending Invites
+              </div>
+              <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
+                {partners.filter((p) => p.onboarding_status === 'invited').length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <CreditCard className="h-4 w-4 text-violet-brand" />
+                Paid Plans Active
+              </div>
+              <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
+                {
+                  partners.filter(
+                    (p) =>
+                      p.plan_id !== 'community_free' && p.billing_status === 'active'
+                  ).length
+                }
+              </p>
+            </div>
+          </div>
+
+          {/* Toggle & Onboarding Form */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+            <div>
+              <h2 className="font-heading text-base font-bold text-navy">
+                Partner Organization Onboarding &amp; Pricing Plans
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Create a partner workspace, assign a pricing tier &amp; listing quota, and
+                issue an <span className="font-mono font-semibold">EB-...</span> invite code.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPartnerForm((prev) => !prev)}
+              className="inline-flex items-center gap-2 rounded-xl bg-violet-brand px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover"
+            >
+              <Plus className="h-4 w-4" />
+              {showPartnerForm ? 'Close Partner Form' : 'Onboard New Partner'}
+            </button>
+          </div>
+
+          {showPartnerForm && (
+            <form
+              onSubmit={(e) => void handleCreatePartner(e)}
+              className="space-y-4 rounded-3xl border border-lavender-border bg-white p-6 shadow-card"
+            >
+              <h3 className="font-heading text-lg font-bold text-navy">
+                New Partner Organization &amp; Pricing Assignment
+              </h3>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Organization Name *
+                  </label>
+                  <input
+                    required
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="e.g. Makerere Endowment Trust"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Organization Type *
+                  </label>
+                  <select
+                    value={orgType}
+                    onChange={(e) => setOrgType(e.target.value as PartnerOrgType)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    {PARTNER_ORG_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Official Website *
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={orgWebsite}
+                    onChange={(e) => setOrgWebsite(e.target.value)}
+                    placeholder="https://organization.org"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Primary Contact Name *
+                  </label>
+                  <input
+                    required
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="e.g. Grace Namukasa"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Contact Email *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="scholarships@organization.org"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Pricing Tier *
+                  </label>
+                  <select
+                    value={partnerPlanId}
+                    onChange={(e) => setPartnerPlanId(e.target.value as PartnerPlanId)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    {PARTNER_PRICING_PLANS.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.name} ({formatUgx(plan.monthlyUgx)}/mo)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Billing Cycle
+                  </label>
+                  <select
+                    value={partnerBillingCycle}
+                    onChange={(e) =>
+                      setPartnerBillingCycle(
+                        e.target.value === 'annual' ? 'annual' : 'monthly'
+                      )
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="annual">Annual</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Billing Status
+                  </label>
+                  <select
+                    value={partnerBillingStatus}
+                    onChange={(e) =>
+                      setPartnerBillingStatus(e.target.value as PartnerBillingStatus)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  >
+                    {BILLING_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Internal Onboarding Notes
+                  </label>
+                  <input
+                    value={partnerNotes}
+                    onChange={(e) => setPartnerNotes(e.target.value)}
+                    placeholder="MOU reference or intake focus"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-violet-brand px-5 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+                >
+                  {busy ? 'Creating Workspace...' : 'Create Partner & Generate Invite Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPartnerForm(false)}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Partner Cards List */}
+          {partners.length === 0 ? (
+            <div className="rounded-2xl border border-lavender-border bg-white p-8 text-center text-sm text-slate-600">
+              No partner organizations onboarded yet. Click{' '}
+              <strong>Onboard New Partner</strong> above to invite your first university,
+              NGO, or scholarship sponsor.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {partners.map((partner) => {
+                const plan = getPartnerPlan(partner.plan_id);
+                const activeListings = partnerListingCounts[partner.id] ?? 0;
+                const price =
+                  partner.billing_cycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+
+                return (
+                  <div
+                    key={partner.id}
+                    className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm"
+                  >
+                    <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-heading text-base font-bold text-navy">
+                            {partner.organization_name}
+                          </h3>
+                          <span className="rounded-lg bg-lavender-brand px-2.5 py-0.5 text-[10px] font-bold uppercase text-violet-brand">
+                            {partner.organization_type}
+                          </span>
+                          <span
+                            className={`rounded-lg px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                              partner.onboarding_status === 'active'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : partner.onboarding_status === 'invited'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            {partner.onboarding_status}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          {partner.contact_name} ({partner.contact_email}) ·{' '}
+                          <a
+                            href={partner.official_website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-violet-brand hover:underline"
+                          >
+                            {partner.official_website}
+                          </a>
+                        </p>
+                        <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                          Plan: <strong>{plan.name}</strong> ({formatUgx(price)}/
+                          {partner.billing_cycle === 'annual' ? 'yr' : 'mo'}) · Active
+                          Listings: <strong>{activeListings}</strong> /{' '}
+                          {partner.max_active_listings === null
+                            ? 'Unlimited'
+                            : partner.max_active_listings}{' '}
+                          · Featured Slots: <strong>{partner.featured_slots}</strong> · Code:{' '}
+                          <span className="font-mono">{partner.invite_code_preview}</span>
+                        </p>
+                        {partner.notes && (
+                          <p className="mt-1.5 text-[11px] text-slate-500">
+                            Notes: {partner.notes}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Pricing plan for ${partner.organization_name}`}
+                          disabled={busy}
+                          value={partner.plan_id}
+                          onChange={(e) =>
+                            void handleUpdatePartner(partner.id, {
+                              plan_id: e.target.value as PartnerPlanId,
+                            })
+                          }
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-navy"
+                        >
+                          {PARTNER_PRICING_PLANS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label={`Billing cycle for ${partner.organization_name}`}
+                          disabled={busy}
+                          value={partner.billing_cycle}
+                          onChange={(e) =>
+                            void handleUpdatePartner(partner.id, {
+                              billing_cycle:
+                                e.target.value === 'annual' ? 'annual' : 'monthly',
+                            })
+                          }
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-navy"
+                        >
+                          <option value="monthly">Monthly</option>
+                          <option value="annual">Annual</option>
+                        </select>
+
+                        <select
+                          aria-label={`Billing status for ${partner.organization_name}`}
+                          disabled={busy}
+                          value={partner.billing_status}
+                          onChange={(e) =>
+                            void handleUpdatePartner(partner.id, {
+                              billing_status: e.target.value as PartnerBillingStatus,
+                            })
+                          }
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-navy"
+                        >
+                          {BILLING_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              Billing: {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label={`Onboarding status for ${partner.organization_name}`}
+                          disabled={busy}
+                          value={partner.onboarding_status}
+                          onChange={(e) =>
+                            void handleUpdatePartner(partner.id, {
+                              onboarding_status: e.target
+                                .value as PartnerOnboardingStatus,
+                            })
+                          }
+                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-navy"
+                        >
+                          {ONBOARDING_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              Status: {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRegenerateInviteCode(partner.id)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-lavender-surface px-3 py-2 text-xs font-semibold text-violet-brand hover:border-violet-brand disabled:opacity-60"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          New Invite Code
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : tab === 'submissions' ? (
         <div className="mt-6 space-y-4">

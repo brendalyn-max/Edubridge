@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Compass, GraduationCap, Menu, ShieldCheck, User, X } from 'lucide-react';
+import {
+  Building2,
+  Compass,
+  GraduationCap,
+  Menu,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
 
 const navLinks = [
@@ -55,6 +63,15 @@ export default function Header() {
 
         {/* Desktop Right Actions */}
         <div className="hidden shrink-0 items-center gap-2.5 md:flex">
+          {user && user.role === 'partner' && (
+            <Link
+              to="/partner"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-lavender-border bg-lavender-brand px-3 py-2 text-xs font-semibold text-violet-brand hover:bg-violet-brand/10"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Partner Portal
+            </Link>
+          )}
           {user && (
             <Link
               to="/admin"
@@ -108,7 +125,8 @@ export default function Header() {
             {[
               ...navLinks,
               { href: '/how-it-works', label: 'How It Works' },
-              { href: '/providers', label: 'For Providers' },
+              { href: '/providers', label: 'For Providers & Pricing' },
+              { href: '/partner', label: 'Partner Portal' },
             ].map((link) => {
               const active =
                 link.href === '/' ? pathname === '/' : pathname.startsWith(link.href);

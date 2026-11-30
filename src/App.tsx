@@ -16,6 +16,7 @@ import LoginPage from './pages/LoginPage.tsx';
 import SignUpPage from './pages/SignUpPage.tsx';
 import DashboardPage from './pages/DashboardPage.tsx';
 import AdminPage from './pages/AdminPage.tsx';
+import PartnerPortalPage from './pages/PartnerPortalPage.tsx';
 
 export default function App() {
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
@@ -56,6 +57,7 @@ export default function App() {
               <Route path="/about" element={<AboutPage />} />
               <Route path="/how-it-works" element={<HowItWorksPage />} />
               <Route path="/providers" element={<ProvidersPage />} />
+              <Route path="/partner" element={<PartnerPortalPage />} />
               <Route path="/report" element={<ReportPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignUpPage />} />

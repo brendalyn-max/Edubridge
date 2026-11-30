@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { getDb, type StoredUser } from './store.ts';
-import type { UserProfile } from '../src/lib/types.ts';
+import { getDb, type StoredPartner, type StoredUser } from './store.ts';
+import type { PartnerOrganization, UserProfile, UserRole } from '../src/lib/types.ts';
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -25,7 +25,7 @@ export function verifySecret(value: string, expectedHash: string, salt: string):
 interface TokenPayload {
   sub: string;
   email: string;
-  role: 'student' | 'admin';
+  role: UserRole;
   exp: number;
 }
 
@@ -79,12 +79,18 @@ export function sanitizeUser(user: StoredUser): UserProfile {
     full_name: user.full_name,
     email: user.email,
     role: user.role,
+    partner_id: user.partner_id ?? null,
     education_level: user.education_level,
     field_of_study: user.field_of_study,
     email_digest_enabled: user.email_digest_enabled,
     created_at: user.created_at,
     updated_at: user.updated_at,
   };
+}
+
+export function sanitizePartner(partner: StoredPartner): PartnerOrganization {
+  const { invite_code_hash: _h, invite_code_salt: _s, ...publicPartner } = partner;
+  return publicPartner;
 }
 
 export interface AuthedRequest extends Request {
@@ -120,6 +126,18 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
   requireAuth(req, res, () => {
     if (req.authUser?.role !== 'admin') {
       return res.status(403).json({ error: 'Forbidden: Administrator access required.' });
+    }
+    return next();
+  });
+}
+
+export function requirePartner(req: AuthedRequest, res: Response, next: NextFunction) {
+  requireAuth(req, res, () => {
+    const role = req.authUser?.role;
+    if (role !== 'partner' && role !== 'admin') {
+      return res.status(403).json({
+        error: 'Partner access required. Claim your organization invite code first.',
+      });
     }
     return next();
   });

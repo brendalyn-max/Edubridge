@@ -38,7 +38,10 @@ export default function Footer() {
               About Us
             </Link>
             <Link to="/providers" className="transition-colors hover:text-white">
-              For Providers
+              For Providers &amp; Pricing
+            </Link>
+            <Link to="/partner" className="transition-colors hover:text-white">
+              Partner Portal
             </Link>
             <Link to="/report" className="transition-colors hover:text-white">
               Report an Opportunity
