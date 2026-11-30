@@ -1,5 +1,8 @@
 {
   "users": [],
+  "partners": [],
+  "partner_inquiries": [],
+  "partner_payments": [],
   "scholarships": [
     {
       "id": "sch-qecs-2027",

@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   Building2,
+  CalendarClock,
   Check,
   CheckCircle2,
   Copy,
   CreditCard,
   Edit3,
+  Eye,
   ExternalLink,
   Globe,
+  Inbox,
   KeyRound,
   Loader2,
   Mail,
@@ -25,9 +28,11 @@ import type {
   LiveVerifyResponse,
   OpportunitySubmission,
   PartnerBillingStatus,
+  PartnerInquiry,
   PartnerOnboardingStatus,
   PartnerOrgType,
   PartnerOrganization,
+  PartnerPaymentRecord,
   PartnerPlanId,
   Scholarship,
   UserProfile,
@@ -50,6 +55,8 @@ interface AdminDataResponse {
   scholarships: Scholarship[];
   submissions: OpportunitySubmission[];
   partners: PartnerOrganization[];
+  partnerInquiries: PartnerInquiry[];
+  partnerPayments: PartnerPaymentRecord[];
   partnerListingCounts: Record<string, number>;
   digestLogs: DigestLogEntry[];
   eligibleRecipients: Array<{
@@ -128,8 +135,25 @@ export default function AdminPage() {
     'monthly'
   );
   const [partnerBillingStatus, setPartnerBillingStatus] =
-    useState<PartnerBillingStatus>('active');
+    useState<PartnerBillingStatus>('pending_payment');
+  const [partnerAgreedUgx, setPartnerAgreedUgx] = useState<string>('180000');
+  const [partnerExpiryDate, setPartnerExpiryDate] = useState<string>('');
   const [partnerNotes, setPartnerNotes] = useState('');
+
+  // Partner Payment & Listing Review Drawers State
+  const [paymentDrawerPartnerId, setPaymentDrawerPartnerId] = useState<string | null>(null);
+  const [listingsDrawerPartnerId, setListingsDrawerPartnerId] = useState<string | null>(
+    null
+  );
+  const [payAmountUgx, setPayAmountUgx] = useState('');
+  const [payMethod, setPayMethod] = useState('Bank Transfer');
+  const [payReference, setPayReference] = useState('');
+  const [payExpiresAt, setPayExpiresAt] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [reviewFeedbackMap, setReviewFeedbackMap] = useState<Record<string, string>>({});
+  const [rejectingScholarshipId, setRejectingScholarshipId] = useState<string | null>(
+    null
+  );
 
   // Scholarship Form Controlled State
   const [title, setTitle] = useState('');
@@ -339,6 +363,40 @@ export default function AdminPage() {
     }
   };
 
+  const handleReviewScholarship = async (
+    scholarshipId: string,
+    decision: 'approve_publish' | 'reject' | 'unpublish' | 'expire',
+    adminFeedback?: string
+  ) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(
+        `/api/admin/scholarships/${encodeURIComponent(scholarshipId)}/review`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ decision, admin_feedback: adminFeedback ?? '' }),
+        }
+      );
+      const resData = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not update scholarship review decision.');
+        return;
+      }
+      const actionLabels: Record<typeof decision, string> = {
+        approve_publish: 'Scholarship verified, approved, and published to students.',
+        reject: 'Scholarship returned to provider with admin feedback.',
+        unpublish: 'Scholarship unpublished from public student discovery.',
+        expire: 'Scholarship marked as expired.',
+      };
+      setMsg(actionLabels[decision]);
+      setRejectingScholarshipId(null);
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleReviewSubmission = async (
     id: string,
     review_status: 'approved' | 'rejected',
@@ -424,6 +482,13 @@ export default function AdminPage() {
     }
   };
 
+  const syncDefaultPlanPrice = (planId: PartnerPlanId, cycle: 'monthly' | 'annual') => {
+    const plan = getPartnerPlan(planId);
+    const fee = cycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+    setPartnerAgreedUgx(String(fee));
+    setPartnerBillingStatus(planId === 'community_free' ? 'active' : 'pending_payment');
+  };
+
   const handleCreatePartner = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
@@ -440,6 +505,8 @@ export default function AdminPage() {
           plan_id: partnerPlanId,
           billing_cycle: partnerBillingCycle,
           billing_status: partnerBillingStatus,
+          agreed_amount_ugx: partnerAgreedUgx ? Number(partnerAgreedUgx) : undefined,
+          package_expires_at: partnerExpiryDate || null,
           notes: partnerNotes,
         }),
       });
@@ -463,9 +530,50 @@ export default function AdminPage() {
       setOrgWebsite('');
       setContactName('');
       setContactEmail('');
+      setPartnerExpiryDate('');
       setPartnerNotes('');
       setShowPartnerForm(false);
       setTab('partners');
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReviewInquiry = async (
+    inquiryId: string,
+    decision: 'approve' | 'reject'
+  ) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(
+        `/api/admin/inquiries/${encodeURIComponent(inquiryId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ decision }),
+        }
+      );
+      const resData = (await res.json()) as {
+        partner?: PartnerOrganization;
+        inviteCode?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not review partner inquiry.');
+        return;
+      }
+      if (decision === 'approve' && resData.partner && resData.inviteCode) {
+        setInviteBanner({
+          organizationName: resData.partner.organization_name,
+          inviteCode: resData.inviteCode,
+        });
+        setMsg(
+          `Approved and onboarded ${resData.partner.organization_name}. Share the one-time invite code below.`
+        );
+      } else {
+        setMsg('Partner inquiry marked as declined.');
+      }
       await loadAdmin();
     } finally {
       setBusy(false);
@@ -479,6 +587,8 @@ export default function AdminPage() {
       billing_cycle: 'monthly' | 'annual';
       billing_status: PartnerBillingStatus;
       onboarding_status: PartnerOnboardingStatus;
+      agreed_amount_ugx: number;
+      package_expires_at: string | null;
     }>
   ) => {
     setBusy(true);
@@ -493,7 +603,90 @@ export default function AdminPage() {
         setMsg(resData.error || 'Could not update partner organization.');
         return;
       }
-      setMsg('Partner pricing and onboarding settings updated.');
+      setMsg('Partner package and onboarding settings updated.');
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPaymentDrawer = (partner: PartnerOrganization) => {
+    if (paymentDrawerPartnerId === partner.id) {
+      setPaymentDrawerPartnerId(null);
+      return;
+    }
+    const targetPlan = partner.requested_plan_id ?? partner.plan_id;
+    const targetCycle = partner.requested_billing_cycle ?? partner.billing_cycle;
+    const plan = getPartnerPlan(targetPlan);
+    const defaultAmt =
+      partner.agreed_amount_ugx && partner.agreed_amount_ugx > 0 && !partner.requested_plan_id
+        ? partner.agreed_amount_ugx
+        : targetCycle === 'annual'
+          ? plan.annualUgx
+          : plan.monthlyUgx;
+    setPayAmountUgx(String(defaultAmt || 180000));
+    setPayMethod('Bank Transfer');
+    setPayReference('');
+    setPayExpiresAt(partner.package_expires_at ?? '');
+    setPayNotes('');
+    setPaymentDrawerPartnerId(partner.id);
+  };
+
+  const handleRecordPayment = async (
+    partner: PartnerOrganization,
+    confirmNow: boolean
+  ) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(
+        `/api/admin/partners/${encodeURIComponent(partner.id)}/payments`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            plan_id: partner.requested_plan_id ?? partner.plan_id,
+            billing_cycle: partner.requested_billing_cycle ?? partner.billing_cycle,
+            amount_ugx: Number(payAmountUgx),
+            payment_method: payMethod,
+            payment_reference: payReference,
+            package_expires_at: payExpiresAt || null,
+            notes: payNotes,
+            confirm_now: confirmNow,
+          }),
+        }
+      );
+      const resData = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not record partner payment.');
+        return;
+      }
+      setMsg(
+        confirmNow
+          ? `Payment confirmed and paid privileges activated for ${partner.organization_name}.`
+          : `Payment recorded for ${partner.organization_name}. Click "Confirm Payment & Activate" once funds settle.`
+      );
+      setPayReference('');
+      setPayNotes('');
+      await loadAdmin();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPayment = async (partnerId: string, paymentId: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await authFetch(
+        `/api/admin/partners/${encodeURIComponent(partnerId)}/payments/${encodeURIComponent(paymentId)}/confirm`,
+        { method: 'POST' }
+      );
+      const resData = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not confirm payment.');
+        return;
+      }
+      setMsg('Payment confirmed manually and paid listing privileges activated.');
       await loadAdmin();
     } finally {
       setBusy(false);
@@ -541,9 +734,18 @@ export default function AdminPage() {
   const scholarships = data?.scholarships ?? [];
   const submissions = data?.submissions ?? [];
   const partners = data?.partners ?? [];
+  const partnerInquiries = data?.partnerInquiries ?? [];
+  const partnerPayments = data?.partnerPayments ?? [];
   const partnerListingCounts = data?.partnerListingCounts ?? {};
   const digestLogs = data?.digestLogs ?? [];
   const eligibleRecipients = data?.eligibleRecipients ?? [];
+
+  const pendingInquiriesCount = partnerInquiries.filter(
+    (i) => i.status === 'pending'
+  ).length;
+  const pendingPartnerReviewsCount = scholarships.filter(
+    (s) => s.review_status === 'pending_review'
+  ).length;
 
   const partnerInviteUrl = inviteBanner
     ? `${window.location.origin}/partner?code=${encodeURIComponent(inviteBanner.inviteCode)}`
@@ -844,6 +1046,11 @@ export default function AdminPage() {
           }`}
         >
           Scholarships ({scholarships.length})
+          {pendingPartnerReviewsCount > 0 && (
+            <span className="ml-1.5 rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-navy">
+              {pendingPartnerReviewsCount} review
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -856,6 +1063,11 @@ export default function AdminPage() {
         >
           <Building2 className="h-3.5 w-3.5" />
           Partners &amp; Pricing ({partners.length})
+          {pendingInquiriesCount > 0 && (
+            <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-navy">
+              {pendingInquiriesCount} new
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -884,94 +1096,174 @@ export default function AdminPage() {
 
       {tab === 'scholarships' ? (
         <div className="mt-6 space-y-3">
-          {scholarships.map((s) => (
-            <div
-              key={s.id}
-              className="flex flex-col justify-between gap-4 rounded-2xl border border-lavender-border bg-white p-5 shadow-sm lg:flex-row lg:items-center"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-heading text-sm font-bold text-navy">
-                    {s.title}
-                  </span>
-                  <span className="rounded-lg bg-lavender-brand px-2.5 py-0.5 text-[10px] font-bold uppercase text-violet-brand">
-                    {s.status}
-                  </span>
-                  <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-700">
-                    {s.verification_status}
-                  </span>
-                  {s.partner_id && (
-                    <span className="rounded-lg bg-gold-brand/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
-                      Partner Portal
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 truncate text-xs text-slate-500">
-                  {s.provider_name} · Apply URL: {s.official_application_url ?? 'Missing'}{' '}
-                  · Verified:{' '}
-                  {s.last_verified_at ? formatDateEAT(s.last_verified_at) : 'Never'}
-                </p>
-              </div>
+          {scholarships.map((s) => {
+            const isPartnerItem = Boolean(s.partner_id);
+            const revStatus = s.review_status ?? 'approved';
+            const isPub = s.is_published ?? true;
 
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={verifyingTargetId === s.id}
-                  onClick={() =>
-                    void handleLiveVerify({
-                      targetId: s.id,
-                      title: s.title,
-                      scholarshipId: s.id,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-lavender-surface px-3 py-2 text-xs font-semibold text-violet-brand hover:border-violet-brand disabled:opacity-60"
-                >
-                  {verifyingTargetId === s.id ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5" />
-                  )}
-                  Check Web
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    populateForm(s);
-                    setShowForm(true);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-lavender-border px-3 py-2 text-xs font-semibold text-navy hover:bg-lavender-surface"
-                >
-                  <Edit3 className="h-3.5 w-3.5" />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleQuickStatus(s.id, 'verified', 'open')}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Verify &amp; Open
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void handleQuickStatus(
-                      s.id,
-                      s.verification_status === 'demo'
-                        ? 'unverified'
-                        : s.verification_status,
-                      'expired'
-                    )
-                  }
-                  className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                >
-                  Mark Expired
-                </button>
+            return (
+              <div
+                key={s.id}
+                className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm"
+              >
+                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-heading text-sm font-bold text-navy">
+                        {s.title}
+                      </span>
+                      <span className="rounded-lg bg-lavender-brand px-2.5 py-0.5 text-[10px] font-bold uppercase text-violet-brand">
+                        {s.status}
+                      </span>
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-700">
+                        {s.verification_status}
+                      </span>
+                      {isPartnerItem && (
+                        <span className="rounded-lg bg-gold-brand/20 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                          Partner Portal
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-lg px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          isPub && revStatus === 'approved'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : revStatus === 'pending_review'
+                              ? 'bg-amber-50 text-amber-800'
+                              : revStatus === 'rejected'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isPub && revStatus === 'approved'
+                          ? 'Published'
+                          : revStatus.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-xs text-slate-500">
+                      {s.provider_name} · Apply URL:{' '}
+                      {s.official_application_url ?? 'Missing'} · Verified:{' '}
+                      {s.last_verified_at ? formatDateEAT(s.last_verified_at) : 'Never'} ·
+                      Views: <strong className="tabular-nums">{s.views_count ?? 0}</strong>
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={verifyingTargetId === s.id}
+                      onClick={() =>
+                        void handleLiveVerify({
+                          targetId: s.id,
+                          title: s.title,
+                          scholarshipId: s.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-lavender-surface px-3 py-2 text-xs font-semibold text-violet-brand hover:border-violet-brand disabled:opacity-60"
+                    >
+                      {verifyingTargetId === s.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5" />
+                      )}
+                      Check Web
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        populateForm(s);
+                        setShowForm(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-lavender-border px-3 py-2 text-xs font-semibold text-navy hover:bg-lavender-surface"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    {(!isPub || revStatus !== 'approved') && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void handleReviewScholarship(s.id, 'approve_publish')
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Approve &amp; Publish
+                      </button>
+                    )}
+                    {isPub && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReviewScholarship(s.id, 'unpublish')}
+                        className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        Unpublish
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setRejectingScholarshipId((prev) =>
+                          prev === s.id ? null : s.id
+                        )
+                      }
+                      className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      Reject / Feedback
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void handleQuickStatus(
+                          s.id,
+                          s.verification_status === 'demo'
+                            ? 'unverified'
+                            : s.verification_status,
+                          'expired'
+                        )
+                      }
+                      className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                    >
+                      Mark Expired
+                    </button>
+                  </div>
+                </div>
+
+                {rejectingScholarshipId === s.id && (
+                  <div className="mt-3 flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 sm:flex-row sm:items-center">
+                    <input
+                      value={reviewFeedbackMap[s.id] ?? ''}
+                      onChange={(e) =>
+                        setReviewFeedbackMap((prev) => ({
+                          ...prev,
+                          [s.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Explain what the provider should fix (e.g. broken Apply URL or missing deadline)..."
+                      className="flex-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs text-navy"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void handleReviewScholarship(
+                          s.id,
+                          'reject',
+                          reviewFeedbackMap[s.id] ?? ''
+                        )
+                      }
+                      className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                    >
+                      Send Feedback &amp; Reject
+                    </button>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : tab === 'partners' ? (
         <div className="mt-6 space-y-6">
@@ -997,38 +1289,135 @@ export default function AdminPage() {
             </div>
             <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-                <KeyRound className="h-4 w-4 text-amber-600" />
-                Pending Invites
+                <Inbox className="h-4 w-4 text-amber-600" />
+                Pending Inquiries
               </div>
               <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
-                {partners.filter((p) => p.onboarding_status === 'invited').length}
+                {pendingInquiriesCount}
               </p>
             </div>
             <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                 <CreditCard className="h-4 w-4 text-violet-brand" />
-                Paid Plans Active
+                Confirmed Paid Packages
               </div>
               <p className="mt-2 font-heading text-2xl font-bold text-navy tabular-nums">
                 {
                   partners.filter(
                     (p) =>
-                      p.plan_id !== 'community_free' && p.billing_status === 'active'
+                      p.plan_id !== 'community_free' &&
+                      p.billing_status === 'active' &&
+                      p.payment_confirmed
                   ).length
                 }
               </p>
             </div>
           </div>
 
+          {/* Interested Organizations Queue */}
+          <div className="rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-base font-bold text-navy">
+                  Organizations Interested in Listing Scholarships ({partnerInquiries.length})
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Review partnership requests submitted on the Providers page and onboard
+                  approved institutions in one click.
+                </p>
+              </div>
+            </div>
+
+            {partnerInquiries.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-500">
+                No incoming partner inquiries yet. Organizations can apply via the For
+                Providers page.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {partnerInquiries.map((inq) => {
+                  const requestedPlan = getPartnerPlan(inq.interested_plan_id);
+                  return (
+                    <div
+                      key={inq.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-lavender-border bg-lavender-surface/60 p-4 lg:flex-row lg:items-center"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-heading text-sm font-bold text-navy">
+                            {inq.organization_name}
+                          </span>
+                          <span className="rounded-lg bg-lavender-brand px-2 py-0.5 text-[10px] font-bold uppercase text-violet-brand">
+                            {inq.organization_type}
+                          </span>
+                          <span
+                            className={`rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              inq.status === 'approved'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : inq.status === 'rejected'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {inq.status}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          {inq.contact_name} ({inq.contact_email}) ·{' '}
+                          <a
+                            href={inq.official_website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-violet-brand hover:underline"
+                          >
+                            {inq.official_website}
+                          </a>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          Interested in: <strong>{requestedPlan.name}</strong> (
+                          {inq.billing_cycle}) · Volume: {inq.estimated_scholarships}
+                          {inq.message ? ` · "${inq.message}"` : ''}
+                        </p>
+                      </div>
+
+                      {inq.status === 'pending' && (
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleReviewInquiry(inq.id, 'approve')}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Approve &amp; Onboard
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleReviewInquiry(inq.id, 'reject')}
+                            className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Decline
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Toggle & Onboarding Form */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lavender-border bg-white p-5 shadow-sm">
             <div>
               <h2 className="font-heading text-base font-bold text-navy">
-                Partner Organization Onboarding &amp; Pricing Plans
+                Partner Organization Onboarding, Pricing &amp; Payment Tracking
               </h2>
               <p className="mt-1 text-xs text-slate-600">
-                Create a partner workspace, assign a pricing tier &amp; listing quota, and
-                issue an <span className="font-mono font-semibold">EB-...</span> invite code.
+                Create a partner workspace, assign a package &amp; agreed UGX fee, verify
+                payments manually, and manage partner scholarship listings.
               </p>
             </div>
             <button
@@ -1047,7 +1436,7 @@ export default function AdminPage() {
               className="space-y-4 rounded-3xl border border-lavender-border bg-white p-6 shadow-card"
             >
               <h3 className="font-heading text-lg font-bold text-navy">
-                New Partner Organization &amp; Pricing Assignment
+                New Partner Organization &amp; Package Assignment
               </h3>
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1119,11 +1508,15 @@ export default function AdminPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600">
-                    Pricing Tier *
+                    Listing Package *
                   </label>
                   <select
                     value={partnerPlanId}
-                    onChange={(e) => setPartnerPlanId(e.target.value as PartnerPlanId)}
+                    onChange={(e) => {
+                      const nextPlan = e.target.value as PartnerPlanId;
+                      setPartnerPlanId(nextPlan);
+                      syncDefaultPlanPrice(nextPlan, partnerBillingCycle);
+                    }}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   >
                     {PARTNER_PRICING_PLANS.map((plan) => (
@@ -1139,11 +1532,12 @@ export default function AdminPage() {
                   </label>
                   <select
                     value={partnerBillingCycle}
-                    onChange={(e) =>
-                      setPartnerBillingCycle(
-                        e.target.value === 'annual' ? 'annual' : 'monthly'
-                      )
-                    }
+                    onChange={(e) => {
+                      const nextCycle =
+                        e.target.value === 'annual' ? 'annual' : 'monthly';
+                      setPartnerBillingCycle(nextCycle);
+                      syncDefaultPlanPrice(partnerPlanId, nextCycle);
+                    }}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   >
                     <option value="monthly">Monthly</option>
@@ -1152,7 +1546,33 @@ export default function AdminPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600">
-                    Billing Status
+                    Agreed Package Price (UGX)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={partnerAgreedUgx}
+                    onChange={(e) => setPartnerAgreedUgx(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Package Expiry Date
+                  </label>
+                  <input
+                    type="date"
+                    value={partnerExpiryDate}
+                    onChange={(e) => setPartnerExpiryDate(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    Initial Billing State (Paid tiers start pending payment confirmation)
                   </label>
                   <select
                     value={partnerBillingStatus}
@@ -1161,7 +1581,10 @@ export default function AdminPage() {
                     }
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   >
-                    {BILLING_STATUS_OPTIONS.map((opt) => (
+                    {BILLING_STATUS_OPTIONS.filter(
+                      (opt) =>
+                        partnerPlanId === 'community_free' || opt.value !== 'active'
+                    ).map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
@@ -1187,7 +1610,9 @@ export default function AdminPage() {
                   disabled={busy}
                   className="rounded-xl bg-violet-brand px-5 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
                 >
-                  {busy ? 'Creating Workspace...' : 'Create Partner & Generate Invite Code'}
+                  {busy
+                    ? 'Creating Workspace...'
+                    : 'Create Partner & Generate Invite Code'}
                 </button>
                 <button
                   type="button"
@@ -1203,9 +1628,9 @@ export default function AdminPage() {
           {/* Partner Cards List */}
           {partners.length === 0 ? (
             <div className="rounded-2xl border border-lavender-border bg-white p-8 text-center text-sm text-slate-600">
-              No partner organizations onboarded yet. Click{' '}
-              <strong>Onboard New Partner</strong> above to invite your first university,
-              NGO, or scholarship sponsor.
+              No partner organizations onboarded yet. Approve an inquiry above or click{' '}
+              <strong>Onboard New Partner</strong> to invite your first university, NGO,
+              or scholarship sponsor.
             </div>
           ) : (
             <div className="space-y-4">
@@ -1213,7 +1638,16 @@ export default function AdminPage() {
                 const plan = getPartnerPlan(partner.plan_id);
                 const activeListings = partnerListingCounts[partner.id] ?? 0;
                 const price =
-                  partner.billing_cycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+                  partner.agreed_amount_ugx ??
+                  (partner.billing_cycle === 'annual' ? plan.annualUgx : plan.monthlyUgx);
+                const paymentsForPartner = partnerPayments.filter(
+                  (p) => p.partner_id === partner.id
+                );
+                const listingsForPartner = scholarships.filter(
+                  (s) => s.partner_id === partner.id
+                );
+                const isPaymentOpen = paymentDrawerPartnerId === partner.id;
+                const isListingsOpen = listingsDrawerPartnerId === partner.id;
 
                 return (
                   <div
@@ -1240,6 +1674,20 @@ export default function AdminPage() {
                           >
                             {partner.onboarding_status}
                           </span>
+                          <span
+                            className={`rounded-lg px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                              partner.payment_confirmed ||
+                              partner.plan_id === 'community_free'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {partner.plan_id === 'community_free'
+                              ? 'Free Tier'
+                              : partner.payment_confirmed
+                                ? 'Payment Confirmed'
+                                : 'Awaiting Payment'}
+                          </span>
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
                           {partner.contact_name} ({partner.contact_email}) ·{' '}
@@ -1252,16 +1700,42 @@ export default function AdminPage() {
                             {partner.official_website}
                           </a>
                         </p>
-                        <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                          Plan: <strong>{plan.name}</strong> ({formatUgx(price)}/
-                          {partner.billing_cycle === 'annual' ? 'yr' : 'mo'}) · Active
-                          Listings: <strong>{activeListings}</strong> /{' '}
-                          {partner.max_active_listings === null
-                            ? 'Unlimited'
-                            : partner.max_active_listings}{' '}
-                          · Featured Slots: <strong>{partner.featured_slots}</strong> · Code:{' '}
-                          <span className="font-mono">{partner.invite_code_preview}</span>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 tabular-nums">
+                          <span>
+                            Package: <strong>{plan.name}</strong> ({formatUgx(price)}/
+                            {partner.billing_cycle === 'annual' ? 'yr' : 'mo'})
+                          </span>
+                          <span>·</span>
+                          <span>
+                            Active Listings: <strong>{activeListings}</strong> /{' '}
+                            {partner.max_active_listings === null
+                              ? 'Unlimited'
+                              : partner.max_active_listings}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarClock className="h-3 w-3 text-slate-400" />
+                            Expires:{' '}
+                            <strong>
+                              {partner.package_expires_at
+                                ? formatDateEAT(partner.package_expires_at)
+                                : 'None'}
+                            </strong>
+                          </span>
+                          <span>·</span>
+                          <span>
+                            Code:{' '}
+                            <span className="font-mono">{partner.invite_code_preview}</span>
+                          </span>
                         </p>
+                        {partner.requested_plan_id && (
+                          <p className="mt-1.5 inline-block rounded-lg bg-lavender-brand px-2.5 py-1 text-[11px] font-semibold text-violet-brand">
+                            Upgrade requested:{' '}
+                            {getPartnerPlan(partner.requested_plan_id).name} (
+                            {partner.requested_billing_cycle ?? 'monthly'}) — record &amp;
+                            confirm payment to activate.
+                          </p>
+                        )}
                         {partner.notes && (
                           <p className="mt-1.5 text-[11px] text-slate-500">
                             Notes: {partner.notes}
@@ -1305,24 +1779,6 @@ export default function AdminPage() {
                         </select>
 
                         <select
-                          aria-label={`Billing status for ${partner.organization_name}`}
-                          disabled={busy}
-                          value={partner.billing_status}
-                          onChange={(e) =>
-                            void handleUpdatePartner(partner.id, {
-                              billing_status: e.target.value as PartnerBillingStatus,
-                            })
-                          }
-                          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-navy"
-                        >
-                          {BILLING_STATUS_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              Billing: {opt.label}
-                            </option>
-                          ))}
-                        </select>
-
-                        <select
                           aria-label={`Onboarding status for ${partner.organization_name}`}
                           disabled={busy}
                           value={partner.onboarding_status}
@@ -1336,22 +1792,257 @@ export default function AdminPage() {
                         >
                           {ONBOARDING_STATUS_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
-                              Status: {opt.label}
+                              Account: {opt.label}
                             </option>
                           ))}
                         </select>
 
                         <button
                           type="button"
+                          onClick={() => openPaymentDrawer(partner)}
+                          className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                            isPaymentOpen
+                              ? 'border-violet-brand bg-violet-brand text-white'
+                              : 'border-lavender-border bg-lavender-surface text-navy hover:border-violet-brand'
+                          }`}
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          Payments ({paymentsForPartner.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setListingsDrawerPartnerId((prev) =>
+                              prev === partner.id ? null : partner.id
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                            isListingsOpen
+                              ? 'border-navy bg-navy text-white'
+                              : 'border-lavender-border bg-white text-navy hover:bg-lavender-surface'
+                          }`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Listings ({listingsForPartner.length})
+                        </button>
+
+                        <button
+                          type="button"
                           disabled={busy}
                           onClick={() => void handleRegenerateInviteCode(partner.id)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-lavender-surface px-3 py-2 text-xs font-semibold text-violet-brand hover:border-violet-brand disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-white px-3 py-2 text-xs font-semibold text-violet-brand hover:border-violet-brand disabled:opacity-60"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
-                          New Invite Code
+                          New Code
                         </button>
                       </div>
                     </div>
+
+                    {/* Payment Recording & Manual Confirmation Drawer */}
+                    {isPaymentOpen && (
+                      <div className="mt-4 rounded-2xl border border-lavender-border bg-lavender-surface/70 p-4">
+                        <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-navy">
+                          Record &amp; Confirm Partner Payment ·{' '}
+                          {partner.organization_name}
+                        </h4>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                          <input
+                            type="number"
+                            min={1000}
+                            value={payAmountUgx}
+                            onChange={(e) => setPayAmountUgx(e.target.value)}
+                            placeholder="Amount (UGX)"
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          />
+                          <select
+                            value={payMethod}
+                            onChange={(e) => setPayMethod(e.target.value)}
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          >
+                            <option value="Bank Transfer">Bank Transfer</option>
+                            <option value="MTN MoMo">MTN MoMo</option>
+                            <option value="Airtel Money">Airtel Money</option>
+                            <option value="Cheque / Invoice">Cheque / Invoice</option>
+                          </select>
+                          <input
+                            value={payReference}
+                            onChange={(e) => setPayReference(e.target.value)}
+                            placeholder="Receipt / Transaction Ref *"
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          />
+                          <input
+                            type="date"
+                            value={payExpiresAt}
+                            onChange={(e) => setPayExpiresAt(e.target.value)}
+                            title="Package Expiry Date"
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          />
+                          <input
+                            value={payNotes}
+                            onChange={(e) => setPayNotes(e.target.value)}
+                            placeholder="Notes (optional)"
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRecordPayment(partner, false)}
+                            className="rounded-xl border border-lavender-border bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:bg-slate-50 disabled:opacity-60"
+                          >
+                            Record Payment (Unconfirmed)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRecordPayment(partner, true)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Record &amp; Confirm Payment Now
+                          </button>
+                        </div>
+
+                        {paymentsForPartner.length > 0 && (
+                          <div className="mt-4 divide-y divide-lavender-border rounded-xl border border-lavender-border bg-white px-3">
+                            {paymentsForPartner.map((pay) => (
+                              <div
+                                key={pay.id}
+                                className="flex flex-col justify-between gap-2 py-2.5 text-xs sm:flex-row sm:items-center"
+                              >
+                                <div>
+                                  <span className="font-semibold text-navy tabular-nums">
+                                    {formatUgx(pay.amount_ugx)}
+                                  </span>{' '}
+                                  · {pay.payment_method} · Ref:{' '}
+                                  <span className="font-mono">
+                                    {pay.payment_reference}
+                                  </span>
+                                  {pay.package_expires_at && (
+                                    <span className="text-slate-500">
+                                      {' '}
+                                      · Expires {formatDateEAT(pay.package_expires_at)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                      pay.status === 'confirmed'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-amber-50 text-amber-800'
+                                    }`}
+                                  >
+                                    {pay.status}
+                                  </span>
+                                  {pay.status !== 'confirmed' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void handleConfirmPayment(partner.id, pay.id)
+                                      }
+                                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                    >
+                                      Confirm &amp; Activate
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Expandable Partner Listings Review Panel */}
+                    {isListingsOpen && (
+                      <div className="mt-4 rounded-2xl border border-lavender-border bg-lavender-surface/50 p-4">
+                        <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-navy">
+                          Scholarship Listings by {partner.organization_name}
+                        </h4>
+                        {listingsForPartner.length === 0 ? (
+                          <p className="mt-2 text-xs text-slate-500">
+                            This partner has not submitted any scholarships yet.
+                          </p>
+                        ) : (
+                          <div className="mt-3 space-y-2.5">
+                            {listingsForPartner.map((item) => {
+                              const rev = item.review_status ?? 'approved';
+                              const pub = item.is_published ?? true;
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="rounded-xl border border-lavender-border bg-white p-3.5 text-xs"
+                                >
+                                  <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                                    <div>
+                                      <p className="font-heading font-bold text-navy">
+                                        {item.title}{' '}
+                                        <span className="ml-1 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] uppercase text-slate-700">
+                                          {pub && rev === 'approved'
+                                            ? 'Published'
+                                            : rev.replace('_', ' ')}
+                                        </span>
+                                      </p>
+                                      <p className="mt-0.5 text-[11px] text-slate-500">
+                                        Apply URL:{' '}
+                                        {item.official_application_url ?? 'Missing'} ·
+                                        Views: {item.views_count ?? 0}
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {(!pub || rev !== 'approved') && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleReviewScholarship(
+                                              item.id,
+                                              'approve_publish'
+                                            )
+                                          }
+                                          className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                        >
+                                          Approve &amp; Publish
+                                        </button>
+                                      )}
+                                      {pub && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleReviewScholarship(
+                                              item.id,
+                                              'unpublish'
+                                            )
+                                          }
+                                          className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                                        >
+                                          Unpublish
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void handleReviewScholarship(item.id, 'expire')
+                                        }
+                                        className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                                      >
+                                        Expire
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

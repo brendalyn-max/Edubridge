@@ -14,6 +14,12 @@ export type FundingType =
   | 'Student Loan / Tuition'
   | 'Skills Training / Grant';
 
+export type ScholarshipReviewStatus =
+  | 'draft'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected';
+
 export interface Scholarship {
   id: string;
   slug: string;
@@ -37,6 +43,12 @@ export interface Scholarship {
   last_verified_at: string | null;
   is_featured: boolean;
   partner_id?: string | null;
+  review_status?: ScholarshipReviewStatus;
+  is_published?: boolean;
+  admin_feedback?: string | null;
+  views_count?: number;
+  submitted_at?: string | null;
+  approved_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -114,12 +126,57 @@ export interface PartnerOrganization {
   onboarding_status: PartnerOnboardingStatus;
   max_active_listings: number | null;
   featured_slots: number;
+  agreed_amount_ugx?: number;
+  package_starts_at?: string | null;
+  package_expires_at?: string | null;
+  payment_confirmed?: boolean;
+  payment_confirmed_at?: string | null;
+  payment_confirmed_by?: string | null;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  requested_plan_id?: PartnerPlanId | null;
+  requested_billing_cycle?: 'monthly' | 'annual' | null;
   invite_code_preview: string;
   notes: string | null;
   onboarded_by: string;
   claimed_user_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PartnerPaymentRecord {
+  id: string;
+  partner_id: string;
+  plan_id: PartnerPlanId;
+  billing_cycle: 'monthly' | 'annual';
+  amount_ugx: number;
+  payment_method: string;
+  payment_reference: string;
+  status: 'recorded' | 'confirmed' | 'rejected';
+  recorded_by: string;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  package_expires_at: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface PartnerInquiry {
+  id: string;
+  organization_name: string;
+  organization_type: PartnerOrgType;
+  official_website: string;
+  contact_name: string;
+  contact_email: string;
+  interested_plan_id: PartnerPlanId;
+  billing_cycle: 'monthly' | 'annual';
+  estimated_scholarships: string;
+  message: string;
+  status: 'pending' | 'approved' | 'rejected';
+  partner_id: string | null;
+  admin_notes: string | null;
+  reviewed_at: string | null;
+  created_at: string;
 }
 
 export interface ScholarshipRecommendation {

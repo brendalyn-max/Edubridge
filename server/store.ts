@@ -4,7 +4,9 @@ import type {
   DigestLogEntry,
   EducationLevel,
   OpportunitySubmission,
+  PartnerInquiry,
   PartnerOrganization,
+  PartnerPaymentRecord,
   Scholarship,
   UserRole,
 } from '../src/lib/types.ts';
@@ -46,6 +48,8 @@ export interface RecentlyViewedRecord {
 export interface DatabaseState {
   users: StoredUser[];
   partners: StoredPartner[];
+  partner_inquiries: PartnerInquiry[];
+  partner_payments: PartnerPaymentRecord[];
   scholarships: Scholarship[];
   saved_scholarships: SavedScholarshipRecord[];
   recently_viewed: RecentlyViewedRecord[];
@@ -377,6 +381,8 @@ function createInitialState(): DatabaseState {
   return {
     users: [],
     partners: [],
+    partner_inquiries: [],
+    partner_payments: [],
     scholarships: SEED_SCHOLARSHIPS,
     saved_scholarships: [],
     recently_viewed: [],
@@ -404,6 +410,12 @@ export function getDb(): DatabaseState {
       cachedState = {
         users: Array.isArray(parsed.users) ? parsed.users : initial.users,
         partners: Array.isArray(parsed.partners) ? parsed.partners : [],
+        partner_inquiries: Array.isArray(parsed.partner_inquiries)
+          ? parsed.partner_inquiries
+          : [],
+        partner_payments: Array.isArray(parsed.partner_payments)
+          ? parsed.partner_payments
+          : [],
         scholarships:
           Array.isArray(parsed.scholarships) && parsed.scholarships.length > 0
             ? parsed.scholarships
@@ -432,6 +444,30 @@ export function getDb(): DatabaseState {
   cachedState = createInitialState();
   saveDb();
   return cachedState;
+}
+
+export function isScholarshipPubliclyVisible(s: Scholarship): boolean {
+  const published = s.is_published ?? true;
+  const review = s.review_status ?? 'approved';
+  return published === true && review === 'approved';
+}
+
+export function isPartnerPackageActive(
+  partner: PartnerOrganization,
+  now = new Date()
+): boolean {
+  if (partner.onboarding_status !== 'active') return false;
+  if (partner.billing_status !== 'active') return false;
+  if (partner.package_expires_at) {
+    const exp = new Date(partner.package_expires_at);
+    if (!Number.isNaN(exp.getTime()) && exp.getTime() < now.getTime()) {
+      return false;
+    }
+  }
+  if (partner.plan_id !== 'community_free' && !partner.payment_confirmed) {
+    return false;
+  }
+  return true;
 }
 
 export function saveDb(): void {

@@ -16,7 +16,14 @@ import {
   verifySecret,
   type AuthedRequest,
 } from './server/auth.ts';
-import { getDb, saveDb, type StoredPartner, type StoredUser } from './server/store.ts';
+import {
+  getDb,
+  isPartnerPackageActive,
+  isScholarshipPubliclyVisible,
+  saveDb,
+  type StoredPartner,
+  type StoredUser,
+} from './server/store.ts';
 import {
   buildUserDigestPreview,
   getApproachingSavedScholarships,
@@ -38,10 +45,13 @@ import type {
   EducationLevel,
   FundingType,
   PartnerBillingStatus,
+  PartnerInquiry,
   PartnerOnboardingStatus,
   PartnerOrgType,
+  PartnerPaymentRecord,
   PartnerPlanId,
   Scholarship,
+  ScholarshipReviewStatus,
   ScholarshipStatus,
   SubmissionType,
   VerificationStatus,
@@ -79,14 +89,18 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Public scholarships catalog
+  // Public scholarships catalog (only approved & published scholarships)
   app.get('/api/scholarships', attachOptionalUser, (req: AuthedRequest, res) => {
     const db = getDb();
-    let list = [...db.scholarships];
+    let list = db.scholarships.filter(isScholarshipPubliclyVisible);
     if (req.query.featured === 'true') {
       list = list
-        .filter((s) => s.is_featured)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .filter((s) => s.is_featured && s.status !== 'expired')
+        .sort((a, b) =>
+          (b.approved_at || b.updated_at || b.created_at).localeCompare(
+            a.approved_at || a.updated_at || a.created_at
+          )
+        )
         .slice(0, 3);
     } else {
       list.sort((a, b) => {
@@ -114,6 +128,22 @@ async function startServer() {
     const scholarship = db.scholarships.find((s) => s.slug === req.params.slug);
     if (!scholarship) {
       return res.status(404).json({ error: 'Scholarship not found.' });
+    }
+
+    const isPublic = isScholarshipPubliclyVisible(scholarship);
+    const isAdmin = req.authUser?.role === 'admin';
+    const isOwningPartner =
+      req.authUser?.role === 'partner' &&
+      Boolean(scholarship.partner_id) &&
+      req.authUser.partner_id === scholarship.partner_id;
+
+    if (!isPublic && !isAdmin && !isOwningPartner) {
+      return res.status(404).json({ error: 'Scholarship not found.' });
+    }
+
+    if (isPublic && !isAdmin && !isOwningPartner) {
+      scholarship.views_count = (scholarship.views_count ?? 0) + 1;
+      saveDb();
     }
 
     let isSaved = false;
@@ -407,7 +437,7 @@ async function startServer() {
         messages: sanitizedMessages,
         mode,
         useWebSearch,
-        catalogSnapshot: db.scholarships,
+        catalogSnapshot: db.scholarships.filter(isScholarshipPubliclyVisible),
         studentContext: req.authUser
           ? {
               fullName: req.authUser.full_name,
@@ -577,6 +607,92 @@ async function startServer() {
     });
   });
 
+  const VALID_ORG_TYPES = new Set<PartnerOrgType>([
+    'University',
+    'Foundation / NGO',
+    'Government / Ministry',
+    'Corporate Sponsor',
+    'International Agency',
+  ]);
+  const VALID_PLAN_IDS = new Set<PartnerPlanId>([
+    'community_free',
+    'growth_monthly',
+    'enterprise_annual',
+  ]);
+  const VALID_BILLING_STATUSES = new Set<PartnerBillingStatus>([
+    'active',
+    'trial',
+    'pending_payment',
+    'suspended',
+  ]);
+  const VALID_ONBOARDING_STATUSES = new Set<PartnerOnboardingStatus>([
+    'invited',
+    'active',
+    'suspended',
+  ]);
+
+  // Public Partner Onboarding Inquiry (from /providers)
+  app.post('/api/partner-inquiries', (req, res) => {
+    const organizationName = String(req.body?.organization_name ?? '').trim();
+    const orgTypeRaw = String(req.body?.organization_type ?? 'University').trim();
+    const officialWebsite = String(req.body?.official_website ?? '').trim();
+    const contactName = String(req.body?.contact_name ?? '').trim();
+    const contactEmail = String(req.body?.contact_email ?? '').trim().toLowerCase();
+    const interestedPlanRaw = String(req.body?.interested_plan_id ?? 'growth_monthly').trim();
+    const billingCycle = req.body?.billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const estimatedScholarships = String(req.body?.estimated_scholarships ?? '1-3 cycles/year').trim();
+    const message = String(req.body?.message ?? '').trim();
+
+    if (organizationName.length < 2) {
+      return res.status(400).json({ error: 'Please enter your organization name.' });
+    }
+    if (!VALID_ORG_TYPES.has(orgTypeRaw as PartnerOrgType)) {
+      return res.status(400).json({ error: 'Invalid organization type.' });
+    }
+    if (!isValidHttpsUrl(officialWebsite)) {
+      return res.status(400).json({
+        error: 'Official organization website must start with https:// or http://',
+      });
+    }
+    if (contactName.length < 2) {
+      return res.status(400).json({ error: 'Please enter a contact person name.' });
+    }
+    if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid contact email.' });
+    }
+    if (!VALID_PLAN_IDS.has(interestedPlanRaw as PartnerPlanId)) {
+      return res.status(400).json({ error: 'Invalid pricing tier selected.' });
+    }
+
+    const db = getDb();
+    const inquiry: PartnerInquiry = {
+      id: `inq-${crypto.randomUUID().slice(0, 8)}`,
+      organization_name: organizationName.slice(0, 160),
+      organization_type: orgTypeRaw as PartnerOrgType,
+      official_website: officialWebsite,
+      contact_name: contactName.slice(0, 120),
+      contact_email: contactEmail,
+      interested_plan_id: interestedPlanRaw as PartnerPlanId,
+      billing_cycle: billingCycle,
+      estimated_scholarships: estimatedScholarships.slice(0, 80),
+      message: message.slice(0, 600),
+      status: 'pending',
+      partner_id: null,
+      admin_notes: null,
+      reviewed_at: null,
+      created_at: new Date().toISOString(),
+    };
+
+    db.partner_inquiries.unshift(inquiry);
+    saveDb();
+
+    return res.status(201).json({
+      inquiry,
+      message:
+        'Thank you! Your organization inquiry has been submitted to the EduBridge partnerships team for onboarding review.',
+    });
+  });
+
   // Admin: Status & First-Run Claim / Passcode Verification
   app.get('/api/admin/status', requireAuth, (req: AuthedRequest, res) => {
     const db = getDb();
@@ -666,6 +782,12 @@ async function startServer() {
       partners: [...db.partners]
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .map(sanitizePartner),
+      partnerInquiries: [...db.partner_inquiries].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at)
+      ),
+      partnerPayments: [...db.partner_payments].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at)
+      ),
       partnerListingCounts,
       digestLogs: db.digest_logs.slice(0, 25),
       eligibleRecipients,
@@ -674,31 +796,91 @@ async function startServer() {
     });
   });
 
-  // Admin: Onboard New Partner Organization & Pricing Plan
-  const VALID_ORG_TYPES = new Set<PartnerOrgType>([
-    'University',
-    'Foundation / NGO',
-    'Government / Ministry',
-    'Corporate Sponsor',
-    'International Agency',
-  ]);
-  const VALID_PLAN_IDS = new Set<PartnerPlanId>([
-    'community_free',
-    'growth_monthly',
-    'enterprise_annual',
-  ]);
-  const VALID_BILLING_STATUSES = new Set<PartnerBillingStatus>([
-    'active',
-    'trial',
-    'pending_payment',
-    'suspended',
-  ]);
-  const VALID_ONBOARDING_STATUSES = new Set<PartnerOnboardingStatus>([
-    'invited',
-    'active',
-    'suspended',
-  ]);
+  const computeDefaultExpiry = (cycle: 'monthly' | 'annual', fromDate = new Date()): string => {
+    const expiry = new Date(fromDate);
+    if (cycle === 'annual') {
+      expiry.setFullYear(expiry.getFullYear() + 1);
+    } else {
+      expiry.setMonth(expiry.getMonth() + 1);
+    }
+    return expiry.toISOString().slice(0, 10);
+  };
 
+  const createPartnerWorkspace = (params: {
+    organization_name: string;
+    organization_type: PartnerOrgType;
+    official_website: string;
+    contact_name: string;
+    contact_email: string;
+    plan_id: PartnerPlanId;
+    billing_cycle: 'monthly' | 'annual';
+    agreed_amount_ugx?: number;
+    package_expires_at?: string | null;
+    billing_status?: PartnerBillingStatus;
+    notes?: string | null;
+    onboarded_by: string;
+  }): { partner: StoredPartner; inviteCode: string } => {
+    const plan = getPartnerPlan(params.plan_id);
+    const defaultPrice =
+      params.billing_cycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+    const agreedAmount =
+      typeof params.agreed_amount_ugx === 'number' && params.agreed_amount_ugx >= 0
+        ? Math.round(params.agreed_amount_ugx)
+        : defaultPrice;
+
+    const isFree = plan.id === 'community_free';
+    // Never pretend a paid plan has received payment on onboarding without explicit confirmation
+    const initialBillingStatus: PartnerBillingStatus = isFree
+      ? params.billing_status === 'suspended'
+        ? 'suspended'
+        : 'active'
+      : params.billing_status === 'trial' || params.billing_status === 'suspended'
+        ? params.billing_status
+        : 'pending_payment';
+
+    const rawInviteCode = `EB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const { hash, salt } = hashSecret(rawInviteCode);
+    const now = new Date().toISOString();
+
+    const partner: StoredPartner = {
+      id: `prt-${crypto.randomUUID().slice(0, 8)}`,
+      organization_name: params.organization_name.slice(0, 160),
+      organization_type: params.organization_type,
+      official_website: params.official_website,
+      contact_name: params.contact_name.slice(0, 120),
+      contact_email: params.contact_email,
+      plan_id: plan.id,
+      billing_cycle: params.billing_cycle,
+      billing_status: initialBillingStatus,
+      onboarding_status: 'invited',
+      max_active_listings: plan.maxActiveListings,
+      featured_slots: plan.featuredSlots,
+      agreed_amount_ugx: agreedAmount,
+      package_starts_at: isFree ? now.slice(0, 10) : null,
+      package_expires_at:
+        params.package_expires_at?.trim() ||
+        (isFree ? null : computeDefaultExpiry(params.billing_cycle)),
+      payment_confirmed: isFree,
+      payment_confirmed_at: isFree ? now : null,
+      payment_confirmed_by: isFree ? params.onboarded_by : null,
+      payment_method: null,
+      payment_reference: null,
+      requested_plan_id: null,
+      requested_billing_cycle: null,
+      invite_code_preview: `EB-••••${rawInviteCode.slice(-4)}`,
+      invite_code_hash: hash,
+      invite_code_salt: salt,
+      notes: params.notes ? params.notes.slice(0, 400) : null,
+      onboarded_by: params.onboarded_by,
+      claimed_user_id: null,
+      created_at: now,
+      updated_at: now,
+    };
+
+    return { partner, inviteCode: rawInviteCode };
+  };
+
+  // Admin: Onboard New Partner Organization & Pricing Plan
   app.post('/api/admin/partners', requireAdmin, (req: AuthedRequest, res) => {
     const organizationName = String(req.body?.organization_name ?? '').trim();
     const orgTypeRaw = String(req.body?.organization_type ?? 'University').trim();
@@ -707,7 +889,9 @@ async function startServer() {
     const contactEmail = String(req.body?.contact_email ?? '').trim().toLowerCase();
     const planIdRaw = String(req.body?.plan_id ?? 'community_free').trim();
     const billingCycle = req.body?.billing_cycle === 'annual' ? 'annual' : 'monthly';
-    const billingStatusRaw = String(req.body?.billing_status ?? 'active').trim();
+    const billingStatusRaw = String(req.body?.billing_status ?? 'pending_payment').trim();
+    const agreedAmountRaw = req.body?.agreed_amount_ugx;
+    const packageExpiresAt = String(req.body?.package_expires_at ?? '').trim() || null;
     const notes = String(req.body?.notes ?? '').trim() || null;
 
     if (organizationName.length < 2) {
@@ -734,41 +918,105 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid billing status.' });
     }
 
-    const plan = getPartnerPlan(planIdRaw as PartnerPlanId);
-    const rawInviteCode = `EB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const { hash, salt } = hashSecret(rawInviteCode);
-    const now = new Date().toISOString();
+    const parsedAgreed =
+      agreedAmountRaw !== undefined && agreedAmountRaw !== ''
+        ? Number(agreedAmountRaw)
+        : undefined;
+    if (parsedAgreed !== undefined && (!Number.isFinite(parsedAgreed) || parsedAgreed < 0)) {
+      return res.status(400).json({ error: 'Agreed UGX amount must be a valid number.' });
+    }
 
-    const db = getDb();
-    const partner: StoredPartner = {
-      id: `prt-${crypto.randomUUID().slice(0, 8)}`,
-      organization_name: organizationName.slice(0, 160),
+    const { partner, inviteCode } = createPartnerWorkspace({
+      organization_name: organizationName,
       organization_type: orgTypeRaw as PartnerOrgType,
       official_website: officialWebsite,
-      contact_name: contactName.slice(0, 120),
+      contact_name: contactName,
       contact_email: contactEmail,
-      plan_id: plan.id,
+      plan_id: planIdRaw as PartnerPlanId,
       billing_cycle: billingCycle,
+      agreed_amount_ugx: parsedAgreed,
+      package_expires_at: packageExpiresAt,
       billing_status: billingStatusRaw as PartnerBillingStatus,
-      onboarding_status: 'invited',
-      max_active_listings: plan.maxActiveListings,
-      featured_slots: plan.featuredSlots,
-      invite_code_preview: `EB-••••${rawInviteCode.slice(-4)}`,
-      invite_code_hash: hash,
-      invite_code_salt: salt,
-      notes: notes ? notes.slice(0, 400) : null,
+      notes,
       onboarded_by: req.authUser!.id,
-      claimed_user_id: null,
-      created_at: now,
-      updated_at: now,
-    };
+    });
 
+    const db = getDb();
     db.partners.unshift(partner);
     saveDb();
 
     return res.status(201).json({
       partner: sanitizePartner(partner),
-      inviteCode: rawInviteCode,
+      inviteCode,
+    });
+  });
+
+  // Admin: Approve & Onboard or Reject Interested Organization Inquiry
+  app.patch('/api/admin/inquiries/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const inquiry = db.partner_inquiries.find((i) => i.id === req.params.id);
+    if (!inquiry) return res.status(404).json({ error: 'Partner inquiry not found.' });
+
+    const decision = req.body?.decision === 'approve' ? 'approve' : 'reject';
+    const adminNotes = String(req.body?.admin_notes ?? '').trim() || null;
+    const now = new Date().toISOString();
+
+    if (decision === 'reject') {
+      inquiry.status = 'rejected';
+      inquiry.admin_notes = adminNotes;
+      inquiry.reviewed_at = now;
+      saveDb();
+      return res.json({ inquiry });
+    }
+
+    if (inquiry.status === 'approved' && inquiry.partner_id) {
+      return res.status(409).json({
+        error: 'This organization inquiry has already been approved and onboarded.',
+      });
+    }
+
+    const planIdRaw = String(req.body?.plan_id ?? inquiry.interested_plan_id).trim();
+    const planId = VALID_PLAN_IDS.has(planIdRaw as PartnerPlanId)
+      ? (planIdRaw as PartnerPlanId)
+      : inquiry.interested_plan_id;
+    const billingCycle =
+      req.body?.billing_cycle === 'annual' || req.body?.billing_cycle === 'monthly'
+        ? req.body.billing_cycle
+        : inquiry.billing_cycle;
+    const agreedAmount =
+      req.body?.agreed_amount_ugx !== undefined && req.body?.agreed_amount_ugx !== ''
+        ? Number(req.body.agreed_amount_ugx)
+        : undefined;
+    const packageExpiresAt = String(req.body?.package_expires_at ?? '').trim() || null;
+
+    const { partner, inviteCode } = createPartnerWorkspace({
+      organization_name: inquiry.organization_name,
+      organization_type: inquiry.organization_type,
+      official_website: inquiry.official_website,
+      contact_name: inquiry.contact_name,
+      contact_email: inquiry.contact_email,
+      plan_id: planId,
+      billing_cycle: billingCycle,
+      agreed_amount_ugx:
+        agreedAmount !== undefined && Number.isFinite(agreedAmount) && agreedAmount >= 0
+          ? agreedAmount
+          : undefined,
+      package_expires_at: packageExpiresAt,
+      notes: adminNotes || `Onboarded from inquiry (${inquiry.estimated_scholarships})`,
+      onboarded_by: req.authUser!.id,
+    });
+
+    db.partners.unshift(partner);
+    inquiry.status = 'approved';
+    inquiry.partner_id = partner.id;
+    inquiry.admin_notes = adminNotes;
+    inquiry.reviewed_at = now;
+    saveDb();
+
+    return res.status(201).json({
+      inquiry,
+      partner: sanitizePartner(partner),
+      inviteCode,
     });
   });
 
@@ -777,25 +1025,77 @@ async function startServer() {
     const partner = db.partners.find((p) => p.id === req.params.id);
     if (!partner) return res.status(404).json({ error: 'Partner not found.' });
 
+    const nextCycle =
+      req.body?.billing_cycle === 'annual'
+        ? 'annual'
+        : req.body?.billing_cycle === 'monthly'
+          ? 'monthly'
+          : partner.billing_cycle;
+
     if (req.body?.plan_id !== undefined) {
       const planId = String(req.body.plan_id) as PartnerPlanId;
       if (!VALID_PLAN_IDS.has(planId)) {
         return res.status(400).json({ error: 'Invalid pricing plan.' });
       }
       const plan = getPartnerPlan(planId);
+      const changedPlan = partner.plan_id !== plan.id;
       partner.plan_id = plan.id;
       partner.max_active_listings = plan.maxActiveListings;
       partner.featured_slots = plan.featuredSlots;
+
+      if (changedPlan) {
+        if (plan.id === 'community_free') {
+          partner.agreed_amount_ugx = 0;
+          partner.payment_confirmed = true;
+          partner.billing_status =
+            partner.onboarding_status === 'suspended' ? 'suspended' : 'active';
+        } else {
+          partner.agreed_amount_ugx =
+            nextCycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+          partner.payment_confirmed = false;
+          partner.billing_status = 'pending_payment';
+        }
+        partner.requested_plan_id = null;
+        partner.requested_billing_cycle = null;
+      }
     }
 
     if (req.body?.billing_cycle !== undefined) {
-      partner.billing_cycle = req.body.billing_cycle === 'annual' ? 'annual' : 'monthly';
+      partner.billing_cycle = nextCycle;
+      if (req.body?.agreed_amount_ugx === undefined && partner.plan_id !== 'community_free') {
+        const plan = getPartnerPlan(partner.plan_id);
+        partner.agreed_amount_ugx =
+          nextCycle === 'annual' ? plan.annualUgx : plan.monthlyUgx;
+      }
+    }
+
+    if (req.body?.agreed_amount_ugx !== undefined) {
+      const amt = Number(req.body.agreed_amount_ugx);
+      if (!Number.isFinite(amt) || amt < 0) {
+        return res.status(400).json({ error: 'Agreed UGX amount must be >= 0.' });
+      }
+      partner.agreed_amount_ugx = Math.round(amt);
+    }
+
+    if (req.body?.package_expires_at !== undefined) {
+      const exp = String(req.body.package_expires_at ?? '').trim();
+      partner.package_expires_at = exp || null;
     }
 
     if (req.body?.billing_status !== undefined) {
       const bs = String(req.body.billing_status) as PartnerBillingStatus;
       if (!VALID_BILLING_STATUSES.has(bs)) {
         return res.status(400).json({ error: 'Invalid billing status.' });
+      }
+      if (
+        bs === 'active' &&
+        partner.plan_id !== 'community_free' &&
+        !partner.payment_confirmed
+      ) {
+        return res.status(400).json({
+          error:
+            'Paid packages cannot be marked Active until a payment is recorded and confirmed.',
+        });
       }
       partner.billing_status = bs;
     }
@@ -816,6 +1116,136 @@ async function startServer() {
     saveDb();
     return res.json({ partner: sanitizePartner(partner) });
   });
+
+  const confirmPartnerPaymentInternal = (
+    partner: StoredPartner,
+    payment: PartnerPaymentRecord,
+    adminUserId: string
+  ) => {
+    const now = new Date().toISOString();
+    const plan = getPartnerPlan(payment.plan_id);
+
+    payment.status = 'confirmed';
+    payment.confirmed_by = adminUserId;
+    payment.confirmed_at = now;
+
+    partner.plan_id = plan.id;
+    partner.billing_cycle = payment.billing_cycle;
+    partner.max_active_listings = plan.maxActiveListings;
+    partner.featured_slots = plan.featuredSlots;
+    partner.agreed_amount_ugx = payment.amount_ugx;
+    partner.payment_confirmed = true;
+    partner.payment_confirmed_at = now;
+    partner.payment_confirmed_by = adminUserId;
+    partner.payment_method = payment.payment_method;
+    partner.payment_reference = payment.payment_reference;
+    partner.billing_status = 'active';
+    partner.package_starts_at = now.slice(0, 10);
+    partner.package_expires_at =
+      payment.package_expires_at || computeDefaultExpiry(payment.billing_cycle);
+    partner.requested_plan_id = null;
+    partner.requested_billing_cycle = null;
+    if (partner.claimed_user_id && partner.onboarding_status !== 'suspended') {
+      partner.onboarding_status = 'active';
+    }
+    partner.updated_at = now;
+  };
+
+  // Admin: Record Partner Payment (optionally confirm immediately if verified on receipt)
+  app.post('/api/admin/partners/:id/payments', requireAdmin, (req: AuthedRequest, res) => {
+    const db = getDb();
+    const partner = db.partners.find((p) => p.id === req.params.id);
+    if (!partner) return res.status(404).json({ error: 'Partner not found.' });
+
+    const planIdRaw = String(req.body?.plan_id ?? partner.plan_id).trim();
+    if (!VALID_PLAN_IDS.has(planIdRaw as PartnerPlanId)) {
+      return res.status(400).json({ error: 'Invalid pricing plan.' });
+    }
+    const planId = planIdRaw as PartnerPlanId;
+    const billingCycle =
+      req.body?.billing_cycle === 'annual' || req.body?.billing_cycle === 'monthly'
+        ? req.body.billing_cycle
+        : partner.billing_cycle;
+    const amountUgx = Number(req.body?.amount_ugx);
+    const paymentMethod = String(req.body?.payment_method ?? '').trim();
+    const paymentReference = String(req.body?.payment_reference ?? '').trim();
+    const packageExpiresAt =
+      String(req.body?.package_expires_at ?? '').trim() ||
+      partner.package_expires_at ||
+      computeDefaultExpiry(billingCycle);
+    const notes = String(req.body?.notes ?? '').trim() || null;
+    const confirmNow = req.body?.confirm_now === true;
+
+    if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
+      return res.status(400).json({ error: 'Payment amount in UGX must be greater than 0.' });
+    }
+    if (paymentMethod.length < 2 || paymentReference.length < 2) {
+      return res.status(400).json({
+        error: 'Payment method and transaction/receipt reference are required.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const payment: PartnerPaymentRecord = {
+      id: `pay-${crypto.randomUUID().slice(0, 8)}`,
+      partner_id: partner.id,
+      plan_id: planId,
+      billing_cycle: billingCycle,
+      amount_ugx: Math.round(amountUgx),
+      payment_method: paymentMethod.slice(0, 80),
+      payment_reference: paymentReference.slice(0, 120),
+      status: 'recorded',
+      recorded_by: req.authUser!.id,
+      confirmed_by: null,
+      confirmed_at: null,
+      package_expires_at: packageExpiresAt,
+      notes: notes ? notes.slice(0, 300) : null,
+      created_at: now,
+    };
+
+    partner.payment_method = payment.payment_method;
+    partner.payment_reference = payment.payment_reference;
+    partner.updated_at = now;
+
+    if (confirmNow) {
+      confirmPartnerPaymentInternal(partner, payment, req.authUser!.id);
+    }
+
+    db.partner_payments.unshift(payment);
+    saveDb();
+
+    return res.status(201).json({
+      payment,
+      partner: sanitizePartner(partner),
+    });
+  });
+
+  // Admin: Manually Confirm Recorded Payment & Activate Paid Privileges
+  app.post(
+    '/api/admin/partners/:id/payments/:paymentId/confirm',
+    requireAdmin,
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const partner = db.partners.find((p) => p.id === req.params.id);
+      if (!partner) return res.status(404).json({ error: 'Partner not found.' });
+
+      const payment = db.partner_payments.find(
+        (p) => p.id === req.params.paymentId && p.partner_id === partner.id
+      );
+      if (!payment) return res.status(404).json({ error: 'Payment record not found.' });
+      if (payment.status === 'confirmed') {
+        return res.status(409).json({ error: 'Payment has already been confirmed.' });
+      }
+
+      confirmPartnerPaymentInternal(partner, payment, req.authUser!.id);
+      saveDb();
+
+      return res.json({
+        payment,
+        partner: sanitizePartner(partner),
+      });
+    }
+  );
 
   app.post('/api/admin/partners/:id/regenerate-code', requireAdmin, (req, res) => {
     const db = getDb();
@@ -902,7 +1332,8 @@ async function startServer() {
 
     if (!partner) {
       return res.status(404).json({
-        error: 'No partner organization linked to your account yet. Enter an invite code to claim your workspace.',
+        error:
+          'No partner organization linked to your account yet. Enter an invite code to claim your workspace.',
       });
     }
 
@@ -912,14 +1343,31 @@ async function startServer() {
 
     const activeCount = orgScholarships.filter((s) => s.status !== 'expired').length;
     const featuredCount = orgScholarships.filter((s) => s.is_featured).length;
+    const totalViews = orgScholarships.reduce(
+      (sum, s) => sum + (s.views_count ?? 0),
+      0
+    );
+    const payments = db.partner_payments
+      .filter((p) => p.partner_id === partner.id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     return res.json({
       partner: sanitizePartner(partner),
       scholarships: orgScholarships,
+      payments,
+      packageActive: isPartnerPackageActive(partner),
       usage: {
         activeCount,
         featuredCount,
         totalCount: orgScholarships.length,
+        publishedCount: orgScholarships.filter((s) => isScholarshipPubliclyVisible(s))
+          .length,
+        pendingReviewCount: orgScholarships.filter(
+          (s) => (s.review_status ?? 'pending_review') === 'pending_review'
+        ).length,
+        rejectedCount: orgScholarships.filter((s) => s.review_status === 'rejected').length,
+        draftCount: orgScholarships.filter((s) => s.review_status === 'draft').length,
+        totalViews,
       },
     });
   });
@@ -941,9 +1389,18 @@ async function startServer() {
         error: 'No active partner organization is linked to your account.',
       });
     }
-    if (partner.onboarding_status === 'suspended' || partner.billing_status === 'suspended') {
+    if (partner.onboarding_status !== 'active' || partner.billing_status === 'suspended') {
       return res.status(403).json({
-        error: 'Your partner account is suspended. Please contact EduBridge administration.',
+        error:
+          'Your partner organization is currently suspended or inactive. Contact EduBridge administration.',
+      });
+    }
+
+    const action: 'draft' | 'submit' = req.body?.action === 'draft' ? 'draft' : 'submit';
+    if (action === 'submit' && !isPartnerPackageActive(partner)) {
+      return res.status(403).json({
+        error:
+          'Your listing package is awaiting payment confirmation or has expired. Confirm payment with EduBridge administration before submitting scholarships for approval.',
       });
     }
 
@@ -960,8 +1417,9 @@ async function startServer() {
     const title = String(req.body?.title ?? '').trim();
     const provider_website =
       String(req.body?.provider_website ?? partner.official_website).trim();
-    const official_application_url =
-      String(req.body?.official_application_url ?? '').trim() || null;
+    const official_application_url = String(
+      req.body?.official_application_url ?? ''
+    ).trim();
     const description = String(req.body?.description ?? '').trim();
     const education_level = String(req.body?.education_level ?? 'Undergraduate');
     const field_of_study = String(req.body?.field_of_study ?? 'STEM & Engineering').trim();
@@ -977,7 +1435,8 @@ async function startServer() {
 
     if (title.length < 3 || description.length < 10) {
       return res.status(400).json({
-        error: 'Please enter a scholarship title and a clear description (at least 10 characters).',
+        error:
+          'Please enter a scholarship title and a clear description (at least 10 characters).',
       });
     }
     if (!isValidHttpsUrl(provider_website)) {
@@ -985,9 +1444,10 @@ async function startServer() {
         error: 'Provider website URL must start with https:// or http://',
       });
     }
-    if (official_application_url && !isValidHttpsUrl(official_application_url)) {
+    if (!official_application_url || !isValidHttpsUrl(official_application_url)) {
       return res.status(400).json({
-        error: 'Official application URL must start with https:// or http://',
+        error:
+          'Every provider scholarship must include the real official application URL (starting with https:// or http://).',
       });
     }
     if (!VALID_LEVELS.has(education_level as EducationLevel)) {
@@ -1009,7 +1469,7 @@ async function startServer() {
       activeAfterSave > partner.max_active_listings
     ) {
       return res.status(403).json({
-        error: `Your current plan allows up to ${partner.max_active_listings} active listings. Upgrade your plan or mark an older cycle as expired.`,
+        error: `Your current plan allows up to ${partner.max_active_listings} active listings. Request an upgrade or mark an older cycle as expired.`,
       });
     }
 
@@ -1034,7 +1494,13 @@ async function startServer() {
         .filter(Boolean);
     };
 
+    const existing = existingIdx !== -1 ? db.scholarships[existingIdx] : undefined;
     const now = new Date().toISOString();
+    const reviewStatus: ScholarshipReviewStatus =
+      action === 'draft' ? 'draft' : 'pending_review';
+
+    // Strict security boundary: providers NEVER self-approve or self-publish.
+    // Edits to a published scholarship return to pending_review / unpublished until admin verifies changes.
     const payload = {
       title: title.slice(0, 180),
       provider_name: partner.organization_name,
@@ -1051,6 +1517,12 @@ async function startServer() {
       is_featured,
       status,
       verification_status: 'unverified' as VerificationStatus,
+      review_status: reviewStatus,
+      is_published: false,
+      admin_feedback: action === 'submit' ? null : (existing?.admin_feedback ?? null),
+      views_count: existing?.views_count ?? 0,
+      submitted_at: action === 'submit' ? now : (existing?.submitted_at ?? null),
+      approved_at: existing?.approved_at ?? null,
       eligibility: toArray(req.body?.eligibility),
       benefits: toArray(req.body?.benefits),
       required_documents: toArray(req.body?.required_documents),
@@ -1079,6 +1551,56 @@ async function startServer() {
   app.post('/api/partner/scholarships', requirePartner, upsertPartnerScholarshipHandler);
   app.put('/api/partner/scholarships/:id', requirePartner, upsertPartnerScholarshipHandler);
 
+  // Partner Self-Service: Submit a Draft or Rejected Scholarship for Approval
+  app.post(
+    '/api/partner/scholarships/:id/submit',
+    requirePartner,
+    (req: AuthedRequest, res) => {
+      const db = getDb();
+      const partnerId = req.authUser!.partner_id;
+      const partner = partnerId
+        ? db.partners.find((p) => p.id === partnerId)
+        : undefined;
+
+      if (!partner) {
+        return res.status(403).json({ error: 'No partner organization linked.' });
+      }
+      if (!isPartnerPackageActive(partner)) {
+        return res.status(403).json({
+          error:
+            'Your listing package is awaiting payment confirmation or has expired. Confirm payment with EduBridge administration before submitting listings.',
+        });
+      }
+
+      const item = db.scholarships.find((s) => s.id === req.params.id);
+      if (!item) return res.status(404).json({ error: 'Scholarship not found.' });
+      if (item.partner_id !== partner.id) {
+        return res.status(403).json({
+          error: 'You may only submit scholarships belonging to your own organization.',
+        });
+      }
+      if (!isValidHttpsUrl(item.official_application_url)) {
+        return res.status(400).json({
+          error:
+            'Please edit this listing to provide a valid official application URL before submitting.',
+        });
+      }
+
+      const now = new Date().toISOString();
+      item.review_status = 'pending_review';
+      item.is_published = false;
+      item.verification_status = 'unverified';
+      item.last_verified_at = null;
+      item.admin_feedback = null;
+      item.submitted_at = now;
+      item.updated_at = now;
+      saveDb();
+
+      return res.json({ scholarship: item });
+    }
+  );
+
+  // Partner Self-Service: Request Package Change (never self-activates paid tiers)
   app.patch('/api/partner/plan', requirePartner, (req: AuthedRequest, res) => {
     const db = getDb();
     const partnerId = req.authUser!.partner_id;
@@ -1096,15 +1618,15 @@ async function startServer() {
     const billingCycle = req.body?.billing_cycle === 'annual' ? 'annual' : 'monthly';
     const plan = getPartnerPlan(planId);
 
-    partner.plan_id = plan.id;
-    partner.billing_cycle = billingCycle;
-    partner.max_active_listings = plan.maxActiveListings;
-    partner.featured_slots = plan.featuredSlots;
-    partner.billing_status = plan.id === 'community_free' ? 'active' : 'pending_payment';
+    partner.requested_plan_id = plan.id;
+    partner.requested_billing_cycle = billingCycle;
     partner.updated_at = new Date().toISOString();
     saveDb();
 
-    return res.json({ partner: sanitizePartner(partner) });
+    return res.json({
+      partner: sanitizePartner(partner),
+      message: `Upgrade/change request for ${plan.name} (${billingCycle}) sent to EduBridge administration. Paid privileges activate once payment is confirmed.`,
+    });
   });
 
   // Admin: Create or Update Scholarship
@@ -1157,6 +1679,7 @@ async function startServer() {
         .filter(Boolean);
     };
 
+    const existing = id ? db.scholarships.find((s) => s.id === id) : undefined;
     const now = new Date().toISOString();
     const payload = {
       title,
@@ -1174,6 +1697,13 @@ async function startServer() {
       is_featured,
       status,
       verification_status,
+      review_status: existing?.review_status ?? ('approved' as ScholarshipReviewStatus),
+      is_published: existing?.is_published ?? true,
+      views_count: existing?.views_count ?? 0,
+      approved_at:
+        verification_status === 'verified'
+          ? existing?.approved_at ?? now
+          : existing?.approved_at ?? null,
       eligibility: toArray(req.body?.eligibility),
       benefits: toArray(req.body?.benefits),
       required_documents: toArray(req.body?.required_documents),
@@ -1203,6 +1733,60 @@ async function startServer() {
   app.post('/api/admin/scholarships', requireAdmin, upsertScholarshipHandler);
   app.put('/api/admin/scholarships/:id', requireAdmin, upsertScholarshipHandler);
 
+  // Admin: Review, Approve & Publish, Reject, Unpublish, or Expire Provider Scholarships
+  app.patch('/api/admin/scholarships/:id/review', requireAdmin, (req, res) => {
+    const db = getDb();
+    const item = db.scholarships.find((s) => s.id === req.params.id);
+    if (!item) return res.status(404).json({ error: 'Scholarship not found.' });
+
+    const decision = String(req.body?.decision ?? '').trim();
+    const feedbackText = String(req.body?.admin_feedback ?? '').trim();
+    const now = new Date().toISOString();
+
+    if (decision === 'approve_publish') {
+      if (!isValidHttpsUrl(item.official_application_url)) {
+        return res.status(400).json({
+          error:
+            'Cannot approve & publish this scholarship because its official application URL is missing or invalid.',
+        });
+      }
+      item.review_status = 'approved';
+      item.is_published = true;
+      item.verification_status = 'verified';
+      item.last_verified_at = now;
+      item.approved_at = now;
+      item.admin_feedback = feedbackText || null;
+      if (item.status === 'expired') {
+        item.status = 'open';
+      }
+    } else if (decision === 'reject') {
+      if (feedbackText.length < 3) {
+        return res.status(400).json({
+          error: 'Please include feedback explaining what the provider needs to fix.',
+        });
+      }
+      item.review_status = 'rejected';
+      item.is_published = false;
+      item.verification_status = 'unverified';
+      item.last_verified_at = null;
+      item.admin_feedback = feedbackText.slice(0, 500);
+    } else if (decision === 'unpublish') {
+      item.is_published = false;
+      item.verification_status = 'unverified';
+      item.last_verified_at = null;
+      if (feedbackText) item.admin_feedback = feedbackText.slice(0, 500);
+    } else if (decision === 'expire') {
+      item.status = 'expired';
+      if (feedbackText) item.admin_feedback = feedbackText.slice(0, 500);
+    } else {
+      return res.status(400).json({ error: 'Invalid scholarship review decision.' });
+    }
+
+    item.updated_at = now;
+    saveDb();
+    return res.json({ scholarship: item });
+  });
+
   app.patch('/api/admin/scholarships/:id/status', requireAdmin, (req, res) => {
     const db = getDb();
     const item = db.scholarships.find((s) => s.id === req.params.id);
@@ -1212,12 +1796,17 @@ async function startServer() {
       req.body?.verification_status ?? item.verification_status
     ) as VerificationStatus;
     const status = String(req.body?.status ?? item.status) as ScholarshipStatus;
+    const now = new Date().toISOString();
 
     item.verification_status = verification_status;
     item.status = status;
-    item.last_verified_at =
-      verification_status === 'verified' ? new Date().toISOString() : null;
-    item.updated_at = new Date().toISOString();
+    if (verification_status === 'verified') {
+      item.review_status = 'approved';
+      item.is_published = true;
+      item.approved_at = item.approved_at ?? now;
+    }
+    item.last_verified_at = verification_status === 'verified' ? now : null;
+    item.updated_at = now;
     saveDb();
     return res.json({ scholarship: item });
   });

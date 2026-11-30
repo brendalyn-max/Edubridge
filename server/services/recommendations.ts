@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { isScholarshipPubliclyVisible } from '../store.ts';
 import type { Scholarship, ScholarshipRecommendation } from '../../src/lib/types.ts';
 
 function getAiClient(): GoogleGenAI {
@@ -26,8 +27,9 @@ export async function generateScholarshipRecommendations(params: {
 }): Promise<ScholarshipRecommendation[]> {
   const { educationLevel, fieldOfStudy, savedIds, scholarships } = params;
 
-  const activeCandidates = scholarships.filter((s) => s.status !== 'expired');
-  const pool = activeCandidates.length > 0 ? activeCandidates : scholarships;
+  const visibleScholarships = scholarships.filter(isScholarshipPubliclyVisible);
+  const activeCandidates = visibleScholarships.filter((s) => s.status !== 'expired');
+  const pool = activeCandidates.length > 0 ? activeCandidates : visibleScholarships;
 
   if (pool.length === 0) {
     return [];

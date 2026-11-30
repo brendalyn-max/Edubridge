@@ -35,7 +35,13 @@ export default function LoginPage() {
         return;
       }
       setSession(data.token, data.user);
-      navigate('/dashboard');
+      if (data.user.role === 'partner') {
+        navigate('/partner');
+      } else if (data.user.role === 'admin') {
+        navigate('/admin');
+      } else {
+        navigate('/dashboard');
+      }
     } catch {
       setError('Network error while signing in.');
     } finally {

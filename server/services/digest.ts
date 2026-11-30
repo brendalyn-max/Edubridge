@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Resend } from 'resend';
-import { getDb, saveDb } from '../store.ts';
+import { getDb, isScholarshipPubliclyVisible, saveDb } from '../store.ts';
 import { daysUntilDeadline, formatDateEAT } from '../../src/lib/validation.ts';
 import type { DigestLogEntry, Scholarship } from '../../src/lib/types.ts';
 
@@ -21,6 +21,7 @@ export function getApproachingSavedScholarships(
   const items: ApproachingScholarshipItem[] = [];
   for (const scholarship of db.scholarships) {
     if (!savedIds.has(scholarship.id)) continue;
+    if (!isScholarshipPubliclyVisible(scholarship)) continue;
     if (scholarship.status === 'expired' || !scholarship.application_deadline) continue;
     const days = daysUntilDeadline(scholarship.application_deadline, now);
     if (days !== null && days >= 0 && days <= 30) {
