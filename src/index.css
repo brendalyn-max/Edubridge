@@ -19,15 +19,16 @@
 }
 
 @layer base {
-  html {
+  html, body {
     scroll-behavior: smooth;
+    max-width: 100vw;
+    overflow-x: hidden;
   }
 
   body {
     background-color: #F7F8FC;
     color: #081648;
     font-family: var(--font-sans);
-    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6 {

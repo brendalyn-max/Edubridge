@@ -38,7 +38,7 @@ export default function DiscoverPage() {
     const f = searchParams.get('field');
     return f ? [f] : [];
   });
-  const [selectedLocation, setSelectedLocation] = useState('All');
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
   const [selectedFunding, setSelectedFunding] = useState<string[]>([]);
   const [deadlineFilter, setDeadlineFilter] = useState<
     'any' | 'month' | 'quarter' | 'rolling' | 'hide_expired'
@@ -77,7 +77,7 @@ export default function DiscoverPage() {
     setQuery('');
     setSelectedLevels([]);
     setSelectedFields([]);
-    setSelectedLocation('All');
+    setSelectedLocations([]);
     setSelectedFunding([]);
     setDeadlineFilter('any');
     setSortBy('soonest');
@@ -110,7 +110,11 @@ export default function DiscoverPage() {
       if (selectedFields.length > 0 && !selectedFields.includes(s.field_of_study)) {
         return false;
       }
-      if (selectedLocation !== 'All' && s.location !== selectedLocation) {
+      if (
+        selectedLocations.length > 0 &&
+        !selectedLocations.includes('All') &&
+        !selectedLocations.includes(s.location)
+      ) {
         return false;
       }
       if (selectedFunding.length > 0 && !selectedFunding.includes(s.funding_type)) {
@@ -154,7 +158,7 @@ export default function DiscoverPage() {
     query,
     selectedLevels,
     selectedFields,
-    selectedLocation,
+    selectedLocations,
     selectedFunding,
     deadlineFilter,
     sortBy,
@@ -236,24 +240,33 @@ export default function DiscoverPage() {
           Location
         </h3>
         <div className="mt-2.5 space-y-2">
-          {(['All', ...UGANDA_LOCATIONS] as const).map((loc) => (
-            <label
-              key={loc}
-              className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-700"
-            >
-              <input
-                type="radio"
-                name="locationFilter"
-                checked={selectedLocation === loc}
-                onChange={() => {
-                  setPage(1);
-                  setSelectedLocation(loc);
-                }}
-                className="h-4 w-4 border-slate-300 text-violet-brand focus:ring-violet-brand"
-              />
-              <span>{loc}</span>
-            </label>
-          ))}
+          {(['All', ...UGANDA_LOCATIONS] as const).map((loc) => {
+            const isChecked =
+              loc === 'All'
+                ? selectedLocations.length === 0 || selectedLocations.includes('All')
+                : selectedLocations.includes(loc);
+            return (
+              <label
+                key={loc}
+                className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-700"
+              >
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={() => {
+                    setPage(1);
+                    if (loc === 'All') {
+                      setSelectedLocations([]);
+                    } else {
+                      toggleItem(selectedLocations, loc, setSelectedLocations);
+                    }
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-violet-brand focus:ring-violet-brand"
+                />
+                <span>{loc}</span>
+              </label>
+            );
+          })}
         </div>
       </div>
 
