@@ -25,6 +25,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../lib/appsScriptTemplate.ts';
+import GoogleSheetsPanel from '../components/GoogleSheetsPanel.tsx';
 import type {
   DigestLogEntry,
   LiveVerifyResponse,
@@ -71,6 +72,7 @@ interface AdminDataResponse {
   resendConfigured: boolean;
   appsScriptConfigured?: boolean;
   zapierSecretConfigured?: boolean;
+  googleSheetId?: string | null;
 }
 
 const PARTNER_ORG_TYPES: PartnerOrgType[] = [
@@ -101,9 +103,10 @@ export default function AdminPage() {
   const { user, authFetch, setSession } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const initialTab: 'scholarships' | 'partners' | 'submissions' | 'digest' =
+  const initialTab: 'scholarships' | 'partners' | 'submissions' | 'sheets' | 'digest' =
     requestedTab === 'partners' ||
     requestedTab === 'submissions' ||
+    requestedTab === 'sheets' ||
     requestedTab === 'digest'
       ? requestedTab
       : 'scholarships';
@@ -126,7 +129,7 @@ export default function AdminPage() {
 
   const [data, setData] = useState<AdminDataResponse | null>(null);
   const [tab, setTab] = useState<
-    'scholarships' | 'partners' | 'submissions' | 'digest'
+    'scholarships' | 'partners' | 'submissions' | 'sheets' | 'digest'
   >(initialTab);
   const [editing, setEditing] = useState<Scholarship | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -1439,6 +1442,18 @@ export default function AdminPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab('sheets')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${
+            tab === 'sheets'
+              ? 'bg-navy text-white'
+              : 'border border-lavender-border bg-white text-slate-600'
+          }`}
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5" />
+          Google Sheets
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('digest')}
           className={`rounded-xl px-4 py-2 text-xs font-semibold ${
             tab === 'digest'
@@ -2559,6 +2574,27 @@ export default function AdminPage() {
               </div>
             ))
           )}
+        </div>
+      ) : tab === 'sheets' ? (
+        <div className="mt-6 space-y-6">
+          <GoogleSheetsPanel
+            savedSpreadsheetId={data?.googleSheetId ?? null}
+            onSaveSpreadsheetId={async (spreadsheetId) => {
+              const res = await authFetch('/api/admin/google-sheet', {
+                method: 'PATCH',
+                body: JSON.stringify({ spreadsheet_id: spreadsheetId }),
+              });
+              if (res.ok) {
+                await loadAdmin();
+              }
+            }}
+            syncData={{
+              partnerInquiries,
+              partners,
+              scholarships,
+              submissions,
+            }}
+          />
         </div>
       ) : (
         <div className="mt-6 space-y-6">

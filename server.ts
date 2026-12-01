@@ -1189,6 +1189,7 @@ async function startServer() {
       resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       appsScriptConfigured: Boolean(getConfiguredAppsScriptUrl()),
       zapierSecretConfigured: Boolean(process.env.ZAPIER_WEBHOOK_SECRET?.trim()),
+      googleSheetId: db.meta.google_sheet_id ?? null,
     });
   });
 
@@ -2278,6 +2279,21 @@ async function startServer() {
   app.post('/api/admin/digest/run', requireAdmin, async (_req, res) => {
     const summary = await sendWeeklyDigestBatch({ triggeredBy: 'admin' });
     return res.json({ summary });
+  });
+
+  app.patch('/api/admin/google-sheet', requireAdmin, (req, res) => {
+    const rawId = req.body?.spreadsheet_id;
+    const spreadsheetId =
+      typeof rawId === 'string' && /^[a-zA-Z0-9-_]{20,120}$/.test(rawId.trim())
+        ? rawId.trim()
+        : null;
+    if (rawId !== null && rawId !== '' && !spreadsheetId) {
+      return res.status(400).json({ error: 'Invalid Google Spreadsheet ID.' });
+    }
+    const db = getDb();
+    db.meta.google_sheet_id = spreadsheetId;
+    saveDb();
+    return res.json({ googleSheetId: spreadsheetId });
   });
 
   app.post('/api/admin/automation/test-apps-script', requireAdmin, async (req, res) => {

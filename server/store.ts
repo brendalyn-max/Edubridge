@@ -66,6 +66,7 @@ export interface DatabaseState {
     admin_claimed: boolean;
     admin_passcode_hash: string | null;
     admin_passcode_salt: string | null;
+    google_sheet_id?: string | null;
   };
 }
 
