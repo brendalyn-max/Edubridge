@@ -26,6 +26,12 @@ import {
 } from 'lucide-react';
 import { GOOGLE_APPS_SCRIPT_CODE } from '../lib/appsScriptTemplate.ts';
 import GoogleSheetsPanel from '../components/GoogleSheetsPanel.tsx';
+import GmailConfirmModal from '../components/GmailConfirmModal.tsx';
+import {
+  buildInquiryAcknowledgementGmailDraft,
+  buildPartnerInviteGmailDraft,
+  type GmailSendDraft,
+} from '../lib/gmailService.ts';
 import type {
   DigestLogEntry,
   LiveVerifyResponse,
@@ -147,6 +153,12 @@ export default function AdminPage() {
   const [inviteBanner, setInviteBanner] = useState<{
     organizationName: string;
     inviteCode: string;
+    contactName: string;
+    contactEmail: string;
+  } | null>(null);
+  const [gmailModalState, setGmailModalState] = useState<{
+    draft: GmailSendDraft;
+    contextLabel: string;
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState<'code' | 'link' | 'apps_script' | null>(null);
   const [testingAppsScript, setTestingAppsScript] = useState(false);
@@ -854,6 +866,8 @@ export default function AdminPage() {
       setInviteBanner({
         organizationName: resData.partner.organization_name,
         inviteCode: resData.inviteCode,
+        contactName: resData.partner.contact_name,
+        contactEmail: resData.partner.contact_email,
       });
       setMsg(
         resData.inviteEmailSent
@@ -902,6 +916,8 @@ export default function AdminPage() {
         setInviteBanner({
           organizationName: resData.partner.organization_name,
           inviteCode: resData.inviteCode,
+          contactName: resData.partner.contact_name,
+          contactEmail: resData.partner.contact_email,
         });
         setMsg(
           resData.inviteEmailSent
@@ -1050,6 +1066,8 @@ export default function AdminPage() {
       setInviteBanner({
         organizationName: resData.partner.organization_name,
         inviteCode: resData.inviteCode,
+        contactName: resData.partner.contact_name,
+        contactEmail: resData.partner.contact_email,
       });
       setMsg(`Generated fresh invite code for ${resData.partner.organization_name}.`);
       await loadAdmin();
@@ -1389,6 +1407,25 @@ export default function AdminPage() {
               )}
               {copiedKey === 'link' ? 'Copied Portal Link' : 'Copy Direct Invite Link'}
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                setGmailModalState({
+                  contextLabel: 'Send Partner Portal Invite via Gmail',
+                  draft: buildPartnerInviteGmailDraft({
+                    organizationName: inviteBanner.organizationName,
+                    contactName: inviteBanner.contactName,
+                    contactEmail: inviteBanner.contactEmail,
+                    inviteCode: inviteBanner.inviteCode,
+                    inviteUrl: partnerInviteUrl,
+                  }),
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-brand px-3.5 py-2 font-semibold text-white hover:bg-violet-hover"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Send Invite via Free Gmail
+            </button>
           </div>
         </div>
       )}
@@ -1450,7 +1487,7 @@ export default function AdminPage() {
           }`}
         >
           <FileSpreadsheet className="h-3.5 w-3.5" />
-          Google Sheets
+          Google Sheets &amp; Gmail
         </button>
         <button
           type="button"
@@ -1781,6 +1818,23 @@ export default function AdminPage() {
 
                       {inq.status === 'pending' && (
                         <div className="flex shrink-0 flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              setGmailModalState({
+                                contextLabel: 'Send Onboarding Acknowledgement via Gmail',
+                                draft: buildInquiryAcknowledgementGmailDraft({
+                                  inquiry: inq,
+                                  adminDashboardUrl: `${window.location.origin}/admin?tab=partners`,
+                                }),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl border border-lavender-border bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:border-violet-brand"
+                          >
+                            <Mail className="h-3.5 w-3.5 text-violet-brand" />
+                            Email Update via Gmail
+                          </button>
                           <button
                             type="button"
                             disabled={busy}
@@ -2832,6 +2886,14 @@ export default function AdminPage() {
           )}
         </section>
       )}
+      <GmailConfirmModal
+        draft={gmailModalState?.draft ?? null}
+        contextLabel={gmailModalState?.contextLabel}
+        onClose={() => setGmailModalState(null)}
+        onSent={(toEmail) => {
+          setMsg(`Email sent via Free Gmail to ${toEmail}.`);
+        }}
+      />
     </div>
   );
 }

@@ -7,7 +7,9 @@ import {
   FolderPlus,
   Loader2,
   LogOut,
+  Mail,
   RefreshCw,
+  Send,
   Table2,
   UploadCloud,
   X,
@@ -28,6 +30,11 @@ import {
   type SheetSyncPayload,
   type SpreadsheetSummary,
 } from '../lib/googleSheetsService.ts';
+import {
+  buildPendingInquiriesGmailDraft,
+  type GmailSendDraft,
+} from '../lib/gmailService.ts';
+import GmailConfirmModal from './GmailConfirmModal.tsx';
 
 interface GoogleSheetsPanelProps {
   savedSpreadsheetId: string | null;
@@ -55,6 +62,10 @@ export default function GoogleSheetsPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmSyncOpen, setConfirmSyncOpen] = useState(false);
+  const [gmailModalState, setGmailModalState] = useState<{
+    draft: GmailSendDraft;
+    contextLabel: string;
+  } | null>(null);
 
   useEffect(() => {
     if (savedSpreadsheetId && !sheetInput) {
@@ -501,6 +512,75 @@ export default function GoogleSheetsPanel({
         </div>
       )}
 
+      {/* Free Gmail Admin Alerts Card */}
+      <div className="mt-5 rounded-xl border border-lavender-border bg-lavender-surface p-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-violet-brand" />
+              <h3 className="font-heading text-sm font-bold text-navy">
+                Free Gmail Admin Alerts &amp; Client Emails
+              </h3>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              Send partner onboarding summaries, test alerts, and invite emails directly
+              from your connected Gmail account (zero paid API keys required).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const draft = buildPendingInquiriesGmailDraft({
+                  toEmail: googleUser?.email ?? '',
+                  inquiries: syncData.partnerInquiries,
+                  adminDashboardUrl: `${window.location.origin}/admin?tab=partners`,
+                });
+                setGmailModalState({
+                  draft,
+                  contextLabel: 'Pending Inquiries Digest via Gmail',
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-brand px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-hover"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Email Pending Inquiries Summary (
+              {syncData.partnerInquiries.filter((i) => i.status === 'pending').length})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setGmailModalState({
+                  contextLabel: 'Free Gmail Connectivity Test',
+                  draft: {
+                    to: googleUser?.email ?? '',
+                    subject: '[EduBridge] Free Gmail Alert Test',
+                    body: [
+                      'Hello EduBridge Admin,',
+                      '',
+                      'This is a test notification sent directly from your EduBridge Admin Console using your connected Gmail account.',
+                      '',
+                      `Admin Dashboard: ${window.location.origin}/admin?tab=partners`,
+                    ].join('\n'),
+                  },
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-lavender-border bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:border-violet-brand"
+            >
+              <Mail className="h-3.5 w-3.5 text-violet-brand" />
+              Send Test Gmail Alert
+            </button>
+          </div>
+        </div>
+        <p className="mt-2.5 text-[11px] leading-relaxed text-slate-500">
+          Note: Connected Gmail sends interactive emails whenever you confirm them in
+          this console. To also receive automatic 24/7 Gmail alerts when a client submits
+          on <code className="font-mono">/providers</code> while your browser is closed,
+          deploy the free Google Apps Script bridge in the{' '}
+          <strong>Digest &amp; Free Automation</strong> tab.
+        </p>
+      </div>
+
       {/* Explicit Confirmation Modal before updating user's Google Sheet */}
       {confirmSyncOpen && sheetMeta && (
         <div
@@ -581,6 +661,15 @@ export default function GoogleSheetsPanel({
           </div>
         </div>
       )}
+      <GmailConfirmModal
+        draft={gmailModalState?.draft ?? null}
+        contextLabel={gmailModalState?.contextLabel}
+        onClose={() => setGmailModalState(null)}
+        onSent={(toEmail) => {
+          setErrorMessage(null);
+          setStatusMessage(`Email sent via Gmail to ${toEmail}.`);
+        }}
+      />
     </div>
   );
 }
