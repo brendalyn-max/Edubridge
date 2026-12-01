@@ -14,6 +14,34 @@ export interface LiveOfficialPageCheck {
   excerpt?: string;
 }
 
+export interface LiveWebSearchResult {
+  results: LiveWebSearchItem[];
+  officialPage: LiveOfficialPageCheck | null;
+  sources: GroundingSource[];
+}
+
+const SEARCH_CACHE_TTL_MS = 3 * 60 * 1000;
+const SEARCH_CACHE_MAX_ENTRIES = 80;
+const searchCache = new Map<string, { expiresAt: number; data: LiveWebSearchResult }>();
+
+function getCachedSearch(key: string): LiveWebSearchResult | null {
+  const hit = searchCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    searchCache.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setCachedSearch(key: string, data: LiveWebSearchResult): void {
+  if (searchCache.size >= SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value;
+    if (oldestKey) searchCache.delete(oldestKey);
+  }
+  searchCache.set(key, { expiresAt: Date.now() + SEARCH_CACHE_TTL_MS, data });
+}
+
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&amp;/g, '&')
@@ -65,7 +93,7 @@ async function searchDuckDuckGoLite(query: string): Promise<LiveWebSearchItem[]>
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Accept-Language': 'en-US,en;q=0.9',
     },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(2800),
   });
 
   if (!res.ok) return [];
@@ -97,7 +125,6 @@ async function searchDuckDuckGoLite(query: string): Promise<LiveWebSearchItem[]>
     }
 
     if (!isSafePublicHttpUrl(targetUrl)) continue;
-    // Skip search engine ad/redirect URLs
     if (targetUrl.includes('duckduckgo.com/y.js')) continue;
     if (seen.has(targetUrl)) continue;
     seen.add(targetUrl);
@@ -118,7 +145,7 @@ async function searchBingRss(query: string): Promise<LiveWebSearchItem[]> {
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       'Accept-Language': 'en-US,en;q=0.9',
     },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(2800),
   });
 
   if (!res.ok) return [];
@@ -150,7 +177,7 @@ export async function checkOfficialScholarshipPage(
         'Accept-Language': 'en-US,en;q=0.9',
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3000),
     });
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('text/html')) {
@@ -160,13 +187,13 @@ export async function checkOfficialScholarshipPage(
         statusCode: res.status,
       };
     }
-    const html = (await res.text()).slice(0, 120000);
+    const html = (await res.text()).slice(0, 60000);
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
     const cleanedBody = html
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ');
-    const excerpt = stripTags(cleanedBody).slice(0, 1100);
+    const excerpt = stripTags(cleanedBody).slice(0, 900);
     return {
       url: res.url || rawUrl,
       reachable: res.ok,
@@ -200,38 +227,37 @@ function toFocusedSearchQuery(raw: string): string {
 export async function performLiveWebSearch(
   query: string,
   officialUrl?: string | null
-): Promise<{
-  results: LiveWebSearchItem[];
-  officialPage: LiveOfficialPageCheck | null;
-  sources: GroundingSource[];
-}> {
+): Promise<LiveWebSearchResult> {
   const searchQuery = toFocusedSearchQuery(query);
-  const [ddgResults, officialPage] = await Promise.all([
-    searchDuckDuckGoLite(searchQuery).catch(() => []),
+  const cacheKey = `${searchQuery.toLowerCase()}::${(officialUrl ?? '').trim().toLowerCase()}`;
+  const cached = getCachedSearch(cacheKey);
+  if (cached) return cached;
+
+  const [ddgOutcome, bingOutcome, officialOutcome] = await Promise.allSettled([
+    searchDuckDuckGoLite(searchQuery),
+    searchBingRss(searchQuery),
     checkOfficialScholarshipPage(officialUrl),
   ]);
 
-  let results: LiveWebSearchItem[] = [...ddgResults];
-  if (results.length < 2) {
-    const bingResults = await searchBingRss(searchQuery).catch(() => []);
-    if (results.length === 0) {
-      results = bingResults;
-    } else {
-      const seen = new Set(results.map((r) => r.uri));
-      for (const b of bingResults) {
-        if (!seen.has(b.uri) && results.length < 6) {
-          seen.add(b.uri);
-          results.push(b);
-        }
-      }
-    }
+  const ddgResults = ddgOutcome.status === 'fulfilled' ? ddgOutcome.value : [];
+  const bingResults = bingOutcome.status === 'fulfilled' ? bingOutcome.value : [];
+  const officialPage = officialOutcome.status === 'fulfilled' ? officialOutcome.value : null;
+
+  const results: LiveWebSearchItem[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const item of [...ddgResults, ...bingResults]) {
+    if (results.length >= 6) break;
+    if (seenUrls.has(item.uri)) continue;
+    seenUrls.add(item.uri);
+    results.push(item);
   }
 
   const sources: GroundingSource[] = [];
-  const seen = new Set<string>();
+  const seenSourceUrls = new Set<string>();
 
   if (officialPage?.reachable && isSafePublicHttpUrl(officialPage.url)) {
-    seen.add(officialPage.url);
+    seenSourceUrls.add(officialPage.url);
     sources.push({
       uri: officialPage.url,
       title: officialPage.pageTitle || 'Official Provider Portal',
@@ -239,11 +265,15 @@ export async function performLiveWebSearch(
   }
 
   for (const r of results) {
-    if (!seen.has(r.uri)) {
-      seen.add(r.uri);
+    if (!seenSourceUrls.has(r.uri)) {
+      seenSourceUrls.add(r.uri);
       sources.push({ uri: r.uri, title: r.title });
     }
   }
 
-  return { results, officialPage, sources };
+  const payload: LiveWebSearchResult = { results, officialPage, sources };
+  if (results.length > 0 || officialPage?.reachable) {
+    setCachedSearch(cacheKey, payload);
+  }
+  return payload;
 }

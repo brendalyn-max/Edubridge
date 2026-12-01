@@ -20,9 +20,9 @@ export default function AboutPage() {
           <div className="lg:col-span-7">
             <div className="flex items-center gap-3.5">
               <img
-                src="/edubridge-mark.png"
+                src="/edubridge-mark.jpeg"
                 alt="EduBridge logo"
-                className="h-14 w-14 rounded-2xl bg-white object-contain p-1 shadow-sm"
+                className="h-14 w-14 rounded-2xl bg-white object-contain p-1.5 shadow-sm"
               />
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-gold-brand">

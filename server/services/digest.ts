@@ -62,11 +62,11 @@ function buildDigestHtml(
           : `${appBaseUrl}/scholarships/${encodeURIComponent(scholarship.slug)}`;
       return `
         <tr>
-          <td style="padding:16px 0;border-bottom:1px solid #E7E5F4;">
-            <p style="margin:0 0 4px 0;font-size:11px;font-weight:700;color:#7962F6;text-transform:uppercase;letter-spacing:0.06em;">
+          <td style="padding:16px 0;border-bottom:1px solid #E2E4F2;">
+            <p style="margin:0 0 4px 0;font-size:11px;font-weight:700;color:#5414DF;text-transform:uppercase;letter-spacing:0.06em;">
               ${escapeHtml(scholarship.provider_name)}
             </p>
-            <h3 style="margin:0 0 6px 0;font-size:16px;font-weight:700;color:#101A36;">
+            <h3 style="margin:0 0 6px 0;font-size:16px;font-weight:700;color:#081648;">
               ${escapeHtml(scholarship.title)}
             </h3>
             <p style="margin:0 0 10px 0;font-size:13px;color:#475569;">
@@ -74,7 +74,7 @@ function buildDigestHtml(
               <span style="color:#B45309;font-weight:600;">${escapeHtml(urgency)}</span> &middot;
               ${escapeHtml(scholarship.funding_type)}
             </p>
-            <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#7962F6;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:600;padding:9px 14px;border-radius:10px;">
+            <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#5414DF;color:#FFFFFF;text-decoration:none;font-size:12px;font-weight:600;padding:9px 14px;border-radius:10px;">
               Open Official Portal &rarr;
             </a>
           </td>
@@ -84,10 +84,10 @@ function buildDigestHtml(
     .join('');
 
   return `
-    <div style="font-family:Inter,Arial,sans-serif;background:#F7F7FC;padding:32px 16px;color:#101A36;">
-      <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E7E5F4;border-radius:20px;overflow:hidden;">
-        <div style="background:#101A36;padding:24px 28px;color:#FFFFFF;">
-          <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#E6B85C;">
+    <div style="font-family:Inter,Arial,sans-serif;background:#F7F8FC;padding:32px 16px;color:#081648;">
+      <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E4F2;border-radius:20px;overflow:hidden;">
+        <div style="background:#081648;padding:24px 28px;color:#FFFFFF;">
+          <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#F59E0B;">
             EduBridge Weekly Scholarship Digest
           </p>
           <h1 style="margin:8px 0 0 0;font-size:22px;font-weight:700;line-height:1.3;">

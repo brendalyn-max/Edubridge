@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy: #101A36;
-  --color-navy-light: #1B284F;
-  --color-violet-brand: #7962F6;
-  --color-violet-hover: #644CE0;
-  --color-gold-brand: #E6B85C;
-  --color-gold-soft: #FEF5E2;
-  --color-lavender-brand: #F0EDFF;
-  --color-lavender-surface: #F7F7FC;
-  --color-lavender-border: #E7E5F4;
+  --color-navy: #081648;
+  --color-navy-light: #102A78;
+  --color-violet-brand: #5414DF;
+  --color-violet-hover: #420EB5;
+  --color-gold-brand: #F59E0B;
+  --color-gold-soft: #FEF4D6;
+  --color-lavender-brand: #EFEAFF;
+  --color-lavender-surface: #F7F8FC;
+  --color-lavender-border: #E2E4F2;
 
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-heading: "Poppins", system-ui, -apple-system, sans-serif;
 
-  --shadow-card: 0 4px 20px -2px rgba(16, 26, 54, 0.05);
-  --shadow-soft: 0 10px 30px -5px rgba(121, 98, 246, 0.12);
+  --shadow-card: 0 4px 20px -2px rgba(8, 22, 72, 0.06);
+  --shadow-soft: 0 10px 30px -5px rgba(84, 20, 223, 0.14);
 }
 
 @layer base {
@@ -24,8 +24,8 @@
   }
 
   body {
-    background-color: #F7F7FC;
-    color: #101A36;
+    background-color: #F7F8FC;
+    color: #081648;
     font-family: var(--font-sans);
     overflow-x: hidden;
   }

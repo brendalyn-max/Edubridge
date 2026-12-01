@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
@@ -10,6 +10,7 @@ import {
   Edit3,
   Eye,
   ExternalLink,
+  FileSpreadsheet,
   Globe,
   Inbox,
   KeyRound,
@@ -23,6 +24,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { GOOGLE_APPS_SCRIPT_CODE } from '../lib/appsScriptTemplate.ts';
 import type {
   DigestLogEntry,
   LiveVerifyResponse,
@@ -67,6 +69,8 @@ interface AdminDataResponse {
   }>;
   lastWeeklyDigestAt: string | null;
   resendConfigured: boolean;
+  appsScriptConfigured?: boolean;
+  zapierSecretConfigured?: boolean;
 }
 
 const PARTNER_ORG_TYPES: PartnerOrgType[] = [
@@ -95,8 +99,27 @@ const ONBOARDING_STATUS_OPTIONS: Array<{
 
 export default function AdminPage() {
   const { user, authFetch, setSession } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const initialTab: 'scholarships' | 'partners' | 'submissions' | 'digest' =
+    requestedTab === 'partners' ||
+    requestedTab === 'submissions' ||
+    requestedTab === 'digest'
+      ? requestedTab
+      : 'scholarships';
 
   const [status, setStatus] = useState<AdminStatusResponse | null>(null);
+  const [bootstrapStatus, setBootstrapStatus] = useState<{
+    adminClaimed: boolean;
+    hasEnvPasscode: boolean;
+  } | null>(null);
+  const [adminAuthMode, setAdminAuthMode] = useState<'setup' | 'login'>('setup');
+  const [adminFullName, setAdminFullName] = useState('');
+  const [adminEmailInput, setAdminEmailInput] = useState('');
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [adminAuthError, setAdminAuthError] = useState<string | null>(null);
+  const [adminAuthBusy, setAdminAuthBusy] = useState(false);
+
   const [passcode, setPasscode] = useState('');
   const [claimError, setClaimError] = useState<string | null>(null);
   const [claiming, setClaiming] = useState(false);
@@ -104,7 +127,7 @@ export default function AdminPage() {
   const [data, setData] = useState<AdminDataResponse | null>(null);
   const [tab, setTab] = useState<
     'scholarships' | 'partners' | 'submissions' | 'digest'
-  >('scholarships');
+  >(initialTab);
   const [editing, setEditing] = useState<Scholarship | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showPartnerForm, setShowPartnerForm] = useState(false);
@@ -122,7 +145,9 @@ export default function AdminPage() {
     organizationName: string;
     inviteCode: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<'code' | 'link' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'code' | 'link' | 'apps_script' | null>(null);
+  const [testingAppsScript, setTestingAppsScript] = useState(false);
+  const [showAppsScriptCode, setShowAppsScriptCode] = useState(false);
 
   // Partner Onboarding Form Controlled State
   const [orgName, setOrgName] = useState('');
@@ -214,11 +239,293 @@ export default function AdminPage() {
   useEffect(() => {
     if (user) {
       void loadAdmin();
+      return;
     }
+    let active = true;
+    void fetch('/api/admin/bootstrap-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((info: { adminClaimed?: boolean; hasEnvPasscode?: boolean } | null) => {
+        if (!active || !info) return;
+        const claimed = Boolean(info.adminClaimed);
+        setBootstrapStatus({
+          adminClaimed: claimed,
+          hasEnvPasscode: Boolean(info.hasEnvPasscode),
+        });
+        setAdminAuthMode(claimed ? 'login' : 'setup');
+      })
+      .catch(() => {
+        if (active) {
+          setBootstrapStatus({ adminClaimed: false, hasEnvPasscode: false });
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [user, loadAdmin]);
 
+  const handleAdminBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminAuthError(null);
+    setAdminAuthBusy(true);
+    try {
+      const res = await fetch('/api/admin/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: adminFullName.trim(),
+          email: adminEmailInput.trim(),
+          password: adminPasswordInput,
+          passcode,
+        }),
+      });
+      const rawText = await res.text();
+      let resData: { token?: string; user?: UserProfile; error?: string } = {};
+      try {
+        resData = rawText ? (JSON.parse(rawText) as typeof resData) : {};
+      } catch {
+        setAdminAuthError(
+          `Server returned HTTP ${res.status} (non-JSON). Please refresh the page or redeploy before retrying.`
+        );
+        return;
+      }
+      if (!res.ok || !resData.token || !resData.user) {
+        setAdminAuthError(
+          resData.error || `Could not create administrator account (HTTP ${res.status}).`
+        );
+        return;
+      }
+      setSession(resData.token, resData.user);
+      setPasscode('');
+      setAdminPasswordInput('');
+    } catch (err) {
+      setAdminAuthError(
+        `Could not reach the server (${err instanceof Error ? err.message : 'connection interrupted'}). Please refresh the page and try again.`
+      );
+    } finally {
+      setAdminAuthBusy(false);
+    }
+  };
+
+  const handleAdminSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminAuthError(null);
+    setAdminAuthBusy(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: adminEmailInput.trim(),
+          password: adminPasswordInput,
+        }),
+      });
+      const rawText = await res.text();
+      let resData: { token?: string; user?: UserProfile; error?: string } = {};
+      try {
+        resData = rawText ? (JSON.parse(rawText) as typeof resData) : {};
+      } catch {
+        setAdminAuthError(
+          `Server returned HTTP ${res.status} (non-JSON). Please refresh the page and try again.`
+        );
+        return;
+      }
+      if (!res.ok || !resData.token || !resData.user) {
+        setAdminAuthError(
+          resData.error || `Invalid administrator email or password (HTTP ${res.status}).`
+        );
+        return;
+      }
+      setSession(resData.token, resData.user);
+      setAdminPasswordInput('');
+    } catch (err) {
+      setAdminAuthError(
+        `Could not reach the server (${err instanceof Error ? err.message : 'connection interrupted'}). Please refresh the page and try again.`
+      );
+    } finally {
+      setAdminAuthBusy(false);
+    }
+  };
+
   if (!user) {
-    return <Navigate to="/login?message=Sign+in+to+access+the+Admin+Console" replace />;
+    const canBootstrap = bootstrapStatus ? !bootstrapStatus.adminClaimed : false;
+    const isSetupView = canBootstrap && adminAuthMode === 'setup';
+
+    return (
+      <div className="mx-auto max-w-md px-4 py-14">
+        <div className="rounded-3xl border border-lavender-border bg-white p-7 shadow-card sm:p-8">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-lavender-brand text-violet-brand">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <p className="mt-4 text-[11px] font-bold uppercase tracking-widest text-violet-brand">
+            EduBridge Admin Console
+          </p>
+          <h1 className="mt-1 font-heading text-2xl font-bold text-navy">
+            {isSetupView ? 'Initial Admin Account Setup' : 'Administrator Sign In'}
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            {isSetupView
+              ? 'No administrator has been claimed yet. Create your Admin account and set your administrator passcode below to open the Admin Console.'
+              : 'Sign in with your EduBridge administrator email and password to manage scholarships, partner onboarding, and notifications.'}
+          </p>
+
+          {adminAuthError && (
+            <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {adminAuthError}
+            </div>
+          )}
+
+          {isSetupView ? (
+            <form onSubmit={(e) => void handleAdminBootstrap(e)} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="admin-full-name" className="block text-xs font-bold text-navy">
+                  Administrator Full Name
+                </label>
+                <input
+                  id="admin-full-name"
+                  type="text"
+                  required
+                  value={adminFullName}
+                  onChange={(e) => setAdminFullName(e.target.value)}
+                  placeholder="Your full name"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="admin-email" className="block text-xs font-bold text-navy">
+                  Administrator Email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  required
+                  value={adminEmailInput}
+                  onChange={(e) => setAdminEmailInput(e.target.value)}
+                  placeholder="admin@organization.org"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="admin-password" className="block text-xs font-bold text-navy">
+                  Login Password
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  required
+                  value={adminPasswordInput}
+                  onChange={(e) => setAdminPasswordInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Minimum 8 characters, at least 1 uppercase letter and 1 number.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="admin-setup-passcode" className="block text-xs font-bold text-navy">
+                  {bootstrapStatus?.hasEnvPasscode
+                    ? 'Configured ADMIN_PASSCODE'
+                    : 'Choose Administrator Passcode'}
+                </label>
+                <input
+                  id="admin-setup-passcode"
+                  type="password"
+                  required
+                  value={passcode}
+                  onChange={(e) => setPasscode(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+                {!bootstrapStatus?.hasEnvPasscode && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Used to verify future admin elevations (8+ chars, uppercase &amp; number).
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={adminAuthBusy}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                {adminAuthBusy ? 'Creating Admin Console...' : 'Create Admin Account & Open Console'}
+              </button>
+
+              <p className="text-center text-xs text-slate-600">
+                Already created an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminAuthError(null);
+                    setAdminAuthMode('login');
+                  }}
+                  className="font-semibold text-violet-brand hover:underline"
+                >
+                  Administrator Sign In
+                </button>
+              </p>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleAdminSignIn(e)} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="admin-login-email" className="block text-xs font-bold text-navy">
+                  Administrator Email
+                </label>
+                <input
+                  id="admin-login-email"
+                  type="email"
+                  required
+                  value={adminEmailInput}
+                  onChange={(e) => setAdminEmailInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="admin-login-password" className="block text-xs font-bold text-navy">
+                  Password
+                </label>
+                <input
+                  id="admin-login-password"
+                  type="password"
+                  required
+                  value={adminPasswordInput}
+                  onChange={(e) => setAdminPasswordInput(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3.5 py-2.5 text-sm text-navy focus:border-violet-brand focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={adminAuthBusy}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+              >
+                <KeyRound className="h-4 w-4" />
+                {adminAuthBusy ? 'Signing in...' : 'Sign In to Admin Console'}
+              </button>
+
+              {canBootstrap && (
+                <p className="text-center text-xs text-slate-600">
+                  First time setting up the site?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminAuthError(null);
+                      setAdminAuthMode('setup');
+                    }}
+                    className="font-semibold text-violet-brand hover:underline"
+                  >
+                    Create Initial Admin Account
+                  </button>
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const handleClaimAdmin = async (e: React.FormEvent) => {
@@ -414,6 +721,27 @@ export default function AdminPage() {
     }
   };
 
+  const handleTestAppsScript = async () => {
+    setTestingAppsScript(true);
+    setMsg(null);
+    try {
+      const res = await authFetch('/api/admin/automation/test-apps-script', {
+        method: 'POST',
+      });
+      const resData = (await res.json()) as { message?: string; error?: string };
+      if (!res.ok) {
+        setMsg(resData.error || 'Could not send test event to Google Apps Script.');
+      } else {
+        setMsg(
+          resData.message ||
+            'Test event delivered to Google Apps Script! Check your Google Sheet, Google Drive Doc, and Gmail.'
+        );
+      }
+    } finally {
+      setTestingAppsScript(false);
+    }
+  };
+
   const handleRunWeeklyDigest = async () => {
     setBusy(true);
     setMsg(null);
@@ -513,6 +841,7 @@ export default function AdminPage() {
       const resData = (await res.json()) as {
         partner?: PartnerOrganization;
         inviteCode?: string;
+        inviteEmailSent?: boolean;
         error?: string;
       };
       if (!res.ok || !resData.partner || !resData.inviteCode) {
@@ -524,7 +853,9 @@ export default function AdminPage() {
         inviteCode: resData.inviteCode,
       });
       setMsg(
-        `Onboarded ${resData.partner.organization_name}. Share the one-time invite code below so they can claim their Partner Portal.`
+        resData.inviteEmailSent
+          ? `Onboarded ${resData.partner.organization_name} and emailed their Partner Portal invite link.`
+          : `Onboarded ${resData.partner.organization_name}. Share the one-time invite code below so they can claim their Partner Portal.`
       );
       setOrgName('');
       setOrgWebsite('');
@@ -557,6 +888,7 @@ export default function AdminPage() {
       const resData = (await res.json()) as {
         partner?: PartnerOrganization;
         inviteCode?: string;
+        inviteEmailSent?: boolean;
         error?: string;
       };
       if (!res.ok) {
@@ -569,7 +901,9 @@ export default function AdminPage() {
           inviteCode: resData.inviteCode,
         });
         setMsg(
-          `Approved and onboarded ${resData.partner.organization_name}. Share the one-time invite code below.`
+          resData.inviteEmailSent
+            ? `Approved and onboarded ${resData.partner.organization_name} — invite email sent.`
+            : `Approved and onboarded ${resData.partner.organization_name}. Share the one-time invite code below.`
         );
       } else {
         setMsg('Partner inquiry marked as declined.');
@@ -721,13 +1055,16 @@ export default function AdminPage() {
     }
   };
 
-  const handleCopyInvite = async (kind: 'code' | 'link', value: string) => {
+  const handleCopyInvite = async (
+    kind: 'code' | 'link' | 'apps_script',
+    value: string
+  ) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(kind);
       window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
-      setMsg(`Copy manually: ${value}`);
+      setMsg(`Copy manually: ${value.slice(0, 120)}`);
     }
   };
 
@@ -793,6 +1130,25 @@ export default function AdminPage() {
       {msg && (
         <div className="mt-4 rounded-xl border border-lavender-border bg-lavender-brand px-4 py-3 text-xs font-semibold text-navy">
           {msg}
+        </div>
+      )}
+
+      {pendingInquiriesCount > 0 && tab !== 'partners' && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-gold-soft px-4 py-3 text-xs text-navy">
+          <div className="flex items-center gap-2.5">
+            <Inbox className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>
+              <strong>{pendingInquiriesCount}</strong> partner onboarding request
+              {pendingInquiriesCount === 1 ? '' : 's'} registered and awaiting review.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('partners')}
+            className="rounded-xl bg-navy px-3.5 py-1.5 font-semibold text-white hover:bg-navy-light"
+          >
+            Review Partner Requests
+          </button>
         </div>
       )}
 
@@ -1090,7 +1446,7 @@ export default function AdminPage() {
               : 'border border-lavender-border bg-white text-slate-600'
           }`}
         >
-          Weekly Email Digest ({eligibleRecipients.length} ready)
+          Digest &amp; Free Automation ({eligibleRecipients.length} ready)
         </button>
       </div>
 
@@ -1375,9 +1731,37 @@ export default function AdminPage() {
                         </p>
                         <p className="mt-0.5 text-[11px] text-slate-500">
                           Interested in: <strong>{requestedPlan.name}</strong> (
-                          {inq.billing_cycle}) · Volume: {inq.estimated_scholarships}
+                          {inq.billing_cycle}) · Volume: {inq.estimated_scholarships} ·
+                          Registered: {formatDateEAT(inq.created_at)}
                           {inq.message ? ` · "${inq.message}"` : ''}
                         </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold ${
+                              inq.email_notification_status === 'sent'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : inq.email_notification_status === 'failed'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            <Mail className="h-3 w-3" />
+                            {inq.email_notification_status === 'sent'
+                              ? `Email Sent${
+                                  inq.email_notification_recipients?.length
+                                    ? ` (${inq.email_notification_recipients.join(', ')})`
+                                    : ''
+                                }`
+                              : inq.email_notification_status === 'failed'
+                                ? 'Email Delivery Failed'
+                                : 'Awaiting RESEND_API_KEY in Secrets'}
+                          </span>
+                          {inq.email_notification_error && (
+                            <span className="text-slate-500">
+                              {inq.email_notification_error}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {inq.status === 'pending' && (
@@ -1407,6 +1791,40 @@ export default function AdminPage() {
                 })}
               </div>
             )}
+          </div>
+
+          {/* 3-Step Client Onboarding Quick Guide */}
+          <div className="grid gap-3 rounded-2xl border border-lavender-border bg-lavender-brand/50 p-4 text-xs text-navy sm:grid-cols-3">
+            <div className="rounded-xl bg-white p-3 shadow-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-violet-brand">
+                Step 1 · Create or Approve
+              </p>
+              <p className="mt-1 font-semibold">Add client or approve inquiry</p>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Click &ldquo;Onboard New Partner&rdquo; below, or approve an inquiry from{' '}
+                <code className="font-mono text-[10px]">/providers</code>.
+              </p>
+            </div>
+            <div className="rounded-xl bg-white p-3 shadow-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-violet-brand">
+                Step 2 · Share Invite Link
+              </p>
+              <p className="mt-1 font-semibold">Send one-time portal code</p>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Copy the generated invite code or <code className="font-mono text-[10px]">/partner?code=...</code>{' '}
+                link so the client claims their account.
+              </p>
+            </div>
+            <div className="rounded-xl bg-white p-3 shadow-xs">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-violet-brand">
+                Step 3 · Verify &amp; Publish
+              </p>
+              <p className="mt-1 font-semibold">Confirm payment &amp; approve listings</p>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                Record UGX payment in the partner card, then review &amp; approve their
+                submitted scholarships.
+              </p>
+            </div>
           </div>
 
           {/* Toggle & Onboarding Form */}
@@ -2144,6 +2562,107 @@ export default function AdminPage() {
         </div>
       ) : (
         <div className="mt-6 space-y-6">
+          {/* Free Google Apps Script Bridge (Sheets + Docs + Gmail) */}
+          <div className="rounded-2xl border border-lavender-border bg-white p-6 shadow-sm">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FileSpreadsheet className="h-5 w-5 text-violet-brand" />
+                  <h2 className="font-heading text-base font-bold text-navy">
+                    Free Google Sheets, Docs &amp; Gmail Automation (Apps Script)
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Zero-cost replacement for Zapier Premium Webhooks. Automatically appends
+                  rows to Google Sheets, creates Google Docs records, sends admin Gmail
+                  alerts on partner requests &amp; scholarship submissions, and can sync
+                  student alerts.
+                </p>
+                <p className="mt-2 text-xs text-slate-600">
+                  Webhook status:{' '}
+                  <strong
+                    className={
+                      data?.appsScriptConfigured ? 'text-emerald-700' : 'text-amber-800'
+                    }
+                  >
+                    {data?.appsScriptConfigured
+                      ? 'Connected (GOOGLE_APPS_SCRIPT_WEBHOOK_URL active)'
+                      : 'Awaiting GOOGLE_APPS_SCRIPT_WEBHOOK_URL in Settings → Secrets'}
+                  </strong>{' '}
+                  · Shared secret:{' '}
+                  <strong>
+                    {data?.zapierSecretConfigured ? 'Configured' : 'Not set'}
+                  </strong>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyInvite('apps_script', GOOGLE_APPS_SCRIPT_CODE)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-lavender-border bg-lavender-surface px-3.5 py-2.5 text-xs font-semibold text-navy hover:border-violet-brand"
+                >
+                  {copiedKey === 'apps_script' ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-violet-brand" />
+                  )}
+                  {copiedKey === 'apps_script'
+                    ? 'Copied Code.gs'
+                    : 'Copy Apps Script (Code.gs)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAppsScriptCode((prev) => !prev)}
+                  className="rounded-xl border border-lavender-border bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 hover:text-navy"
+                >
+                  {showAppsScriptCode ? 'Hide Script' : 'View Script'}
+                </button>
+                <button
+                  type="button"
+                  disabled={testingAppsScript || !data?.appsScriptConfigured}
+                  onClick={() => void handleTestAppsScript()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-violet-brand px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover disabled:opacity-50"
+                >
+                  {testingAppsScript ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Test Sheets + Docs + Gmail
+                </button>
+              </div>
+            </div>
+
+            <ol className="mt-4 grid gap-2 rounded-xl border border-lavender-border bg-lavender-surface p-4 text-xs text-slate-700 sm:grid-cols-2">
+              <li>
+                <strong>1. Open Apps Script:</strong> In a new Google Sheet, click{' '}
+                <em>Extensions → Apps Script</em> and paste <code>Code.gs</code>.
+              </li>
+              <li>
+                <strong>2. Authorize once:</strong> Set your secret/email in{' '}
+                <code>setupConfig()</code>, select <code>setupConfig</code>, and click{' '}
+                <em>Run</em>.
+              </li>
+              <li>
+                <strong>3. Deploy Web App:</strong> Click <em>Deploy → New deployment →
+                Web app</em> (Execute as: <em>Me</em>, Access: <em>Anyone</em>).
+              </li>
+              <li>
+                <strong>4. Save Secret URL:</strong> Paste the Web App URL into AI Studio{' '}
+                <em>Settings → Secrets</em> as{' '}
+                <code>GOOGLE_APPS_SCRIPT_WEBHOOK_URL</code>.
+              </li>
+            </ol>
+
+            {showAppsScriptCode && (
+              <pre className="mt-4 max-h-80 overflow-auto rounded-xl bg-navy p-4 text-[11px] leading-relaxed text-slate-100">
+                <code>{GOOGLE_APPS_SCRIPT_CODE}</code>
+              </pre>
+            )}
+          </div>
+
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-lavender-border bg-white p-6 shadow-sm sm:flex-row sm:items-center">
             <div>
               <div className="flex items-center gap-2">

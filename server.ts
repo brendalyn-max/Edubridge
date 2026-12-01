@@ -30,6 +30,16 @@ import {
   sendWeeklyDigestBatch,
   startWeeklyDigestScheduler,
 } from './server/services/digest.ts';
+import {
+  sendPartnerInviteEmail,
+  sendPartnerOnboardingRequestEmails,
+} from './server/services/partnerEmails.ts';
+import {
+  dispatchAppsScriptWebhook,
+  getConfiguredAppsScriptUrl,
+  notifyAppsScriptPartnerOnboarding,
+  notifyAppsScriptScholarshipSubmitted,
+} from './server/services/appsScriptWebhook.ts';
 import { generateScholarshipRecommendations } from './server/services/recommendations.ts';
 import {
   runScholarshipAdvisorChat,
@@ -795,6 +805,18 @@ async function startServer() {
     return res.json({ logged: true });
   });
 
+  // Zapier Endpoint: Partner Onboarding Requests
+  app.get('/api/zapier/partner-inquiries', verifyZapierSecret, (_req, res) => {
+    const db = getDb();
+    const pending = [...db.partner_inquiries]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, 50);
+    return res.json({
+      inquiries: pending,
+      pending_count: pending.filter((i) => i.status === 'pending').length,
+    });
+  });
+
   // Public Report / Opportunity Submission (never auto-published)
   app.post('/api/reports', attachOptionalUser, (req: AuthedRequest, res) => {
     const submissionType = String(req.body?.submission_type ?? 'new_opportunity');
@@ -882,7 +904,7 @@ async function startServer() {
   ]);
 
   // Public Partner Onboarding Inquiry (from /providers)
-  app.post('/api/partner-inquiries', (req, res) => {
+  app.post('/api/partner-inquiries', async (req, res) => {
     const organizationName = String(req.body?.organization_name ?? '').trim();
     const orgTypeRaw = String(req.body?.organization_type ?? 'University').trim();
     const officialWebsite = String(req.body?.official_website ?? '').trim();
@@ -930,16 +952,138 @@ async function startServer() {
       partner_id: null,
       admin_notes: null,
       reviewed_at: null,
+      email_notification_status: 'skipped_no_api_key',
+      email_notification_recipients: [],
+      email_notification_error: null,
+      email_sent_at: null,
+      zapier_forwarded: false,
       created_at: new Date().toISOString(),
     };
 
     db.partner_inquiries.unshift(inquiry);
     saveDb();
 
+    const adminEmails = db.users
+      .filter((u) => u.role === 'admin')
+      .map((u) => u.email);
+    const appBaseUrl =
+      process.env.APP_URL?.trim() ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+
+    const [emailOutcome, appsScriptOutcome] = await Promise.all([
+      sendPartnerOnboardingRequestEmails({
+        inquiry,
+        adminEmails,
+        appBaseUrl,
+      }),
+      notifyAppsScriptPartnerOnboarding({
+        inquiry,
+        appBaseUrl,
+      }),
+    ]);
+
+    inquiry.email_notification_status = emailOutcome.status;
+    inquiry.email_notification_recipients = emailOutcome.recipients;
+    inquiry.email_notification_error = emailOutcome.error;
+    inquiry.email_sent_at = emailOutcome.sentAt;
+    inquiry.zapier_forwarded = Boolean(
+      emailOutcome.zapierForwarded || appsScriptOutcome.sent
+    );
+    saveDb();
+
     return res.status(201).json({
       inquiry,
+      emailStatus: emailOutcome.status,
       message:
-        'Thank you! Your organization inquiry has been submitted to the EduBridge partnerships team for onboarding review.',
+        emailOutcome.status === 'sent'
+          ? 'Your onboarding request is registered on the EduBridge Admin Dashboard and email notifications have been sent.'
+          : emailOutcome.status === 'skipped_no_api_key'
+            ? 'Your onboarding request is registered on the EduBridge Admin Dashboard for review. (Live email delivery activates once RESEND_API_KEY is configured in Settings > Secrets.)'
+            : 'Your onboarding request is registered on the EduBridge Admin Dashboard for review, though automated email delivery could not be completed.',
+    });
+  });
+
+  // Admin: Public Bootstrap Check & One-Time Initial Admin Setup
+  app.get('/api/admin/bootstrap-status', (_req, res) => {
+    const db = getDb();
+    res.json({
+      adminClaimed: db.meta.admin_claimed,
+      hasEnvPasscode: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+    });
+  });
+
+  app.post('/api/admin/bootstrap', (req, res) => {
+    const db = getDb();
+    const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE?.trim());
+
+    if (db.meta.admin_claimed) {
+      return res.status(403).json({
+        error:
+          'An administrator has already been claimed. Please sign in with your admin email and password.',
+      });
+    }
+
+    const fullName = String(req.body?.full_name ?? '').trim();
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const password = String(req.body?.password ?? '');
+    const passcode = String(req.body?.passcode ?? '').trim();
+
+    if (fullName.length < 2) {
+      return res.status(400).json({ error: 'Please enter your full name.' });
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid admin email address.' });
+    }
+    const pwErr = validatePassword(password);
+    if (pwErr) {
+      return res.status(400).json({ error: pwErr });
+    }
+
+    if (hasEnvPasscode) {
+      if (!verifyEnvAdminPasscode(passcode)) {
+        return res.status(403).json({ error: 'Invalid administrator passcode.' });
+      }
+    } else {
+      const codeErr = validatePassword(passcode);
+      if (codeErr) {
+        return res.status(400).json({ error: `Admin passcode: ${codeErr}` });
+      }
+      const { hash: codeHash, salt: codeSalt } = hashSecret(passcode);
+      db.meta.admin_passcode_hash = codeHash;
+      db.meta.admin_passcode_salt = codeSalt;
+    }
+
+    if (db.users.some((u) => u.email.toLowerCase() === email)) {
+      return res.status(409).json({
+        error: 'An account with this email already exists. Switch to Admin Sign In below.',
+      });
+    }
+
+    const { hash, salt } = hashSecret(password);
+    const now = new Date().toISOString();
+    const adminUser: StoredUser = {
+      id: `usr-${crypto.randomUUID()}`,
+      full_name: fullName.slice(0, 120),
+      email,
+      password_hash: hash,
+      password_salt: salt,
+      role: 'admin',
+      education_level: '',
+      field_of_study: '',
+      email_digest_enabled: false,
+      alert_subscription_preference: false,
+      deadline_reminder_preference: false,
+      created_at: now,
+      updated_at: now,
+    };
+
+    db.users.push(adminUser);
+    db.meta.admin_claimed = true;
+    saveDb();
+
+    return res.status(201).json({
+      token: signAuthToken(adminUser),
+      user: sanitizeUser(adminUser),
     });
   });
 
@@ -1043,6 +1187,8 @@ async function startServer() {
       eligibleRecipients,
       lastWeeklyDigestAt: db.meta.last_weekly_digest_at,
       resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+      appsScriptConfigured: Boolean(getConfiguredAppsScriptUrl()),
+      zapierSecretConfigured: Boolean(process.env.ZAPIER_WEBHOOK_SECRET?.trim()),
     });
   });
 
@@ -1131,7 +1277,7 @@ async function startServer() {
   };
 
   // Admin: Onboard New Partner Organization & Pricing Plan
-  app.post('/api/admin/partners', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/partners', requireAdmin, async (req: AuthedRequest, res) => {
     const organizationName = String(req.body?.organization_name ?? '').trim();
     const orgTypeRaw = String(req.body?.organization_type ?? 'University').trim();
     const officialWebsite = String(req.body?.official_website ?? '').trim();
@@ -1195,14 +1341,24 @@ async function startServer() {
     db.partners.unshift(partner);
     saveDb();
 
+    const appBaseUrl =
+      process.env.APP_URL?.trim() ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const inviteEmail = await sendPartnerInviteEmail({
+      partner,
+      inviteCode,
+      appBaseUrl,
+    });
+
     return res.status(201).json({
       partner: sanitizePartner(partner),
       inviteCode,
+      inviteEmailSent: inviteEmail.sent,
     });
   });
 
   // Admin: Approve & Onboard or Reject Interested Organization Inquiry
-  app.patch('/api/admin/inquiries/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/inquiries/:id', requireAdmin, async (req: AuthedRequest, res) => {
     const db = getDb();
     const inquiry = db.partner_inquiries.find((i) => i.id === req.params.id);
     if (!inquiry) return res.status(404).json({ error: 'Partner inquiry not found.' });
@@ -1263,10 +1419,20 @@ async function startServer() {
     inquiry.reviewed_at = now;
     saveDb();
 
+    const appBaseUrl =
+      process.env.APP_URL?.trim() ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const inviteEmail = await sendPartnerInviteEmail({
+      partner,
+      inviteCode,
+      appBaseUrl,
+    });
+
     return res.status(201).json({
       inquiry,
       partner: sanitizePartner(partner),
       inviteCode,
+      inviteEmailSent: inviteEmail.sent,
     });
   });
 
@@ -1781,9 +1947,21 @@ async function startServer() {
       updated_at: now,
     };
 
+    const appBaseUrl =
+      process.env.APP_URL?.trim() ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+
     if (id && existingIdx !== -1) {
       db.scholarships[existingIdx] = { ...db.scholarships[existingIdx], ...payload };
       saveDb();
+      if (action === 'submit') {
+        void notifyAppsScriptScholarshipSubmitted({
+          scholarship: db.scholarships[existingIdx],
+          partner,
+          appBaseUrl,
+          isUpdate: true,
+        });
+      }
       return res.json({ scholarship: db.scholarships[existingIdx] });
     }
 
@@ -1795,6 +1973,14 @@ async function startServer() {
     };
     db.scholarships.unshift(created);
     saveDb();
+    if (action === 'submit') {
+      void notifyAppsScriptScholarshipSubmitted({
+        scholarship: created,
+        partner,
+        appBaseUrl,
+        isUpdate: false,
+      });
+    }
     return res.status(201).json({ scholarship: created });
   };
 
@@ -1845,6 +2031,16 @@ async function startServer() {
       item.submitted_at = now;
       item.updated_at = now;
       saveDb();
+
+      const appBaseUrl =
+        process.env.APP_URL?.trim() ||
+        `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      void notifyAppsScriptScholarshipSubmitted({
+        scholarship: item,
+        partner,
+        appBaseUrl,
+        isUpdate: true,
+      });
 
       return res.json({ scholarship: item });
     }
@@ -2082,6 +2278,39 @@ async function startServer() {
   app.post('/api/admin/digest/run', requireAdmin, async (_req, res) => {
     const summary = await sendWeeklyDigestBatch({ triggeredBy: 'admin' });
     return res.json({ summary });
+  });
+
+  app.post('/api/admin/automation/test-apps-script', requireAdmin, async (req, res) => {
+    const appBaseUrl =
+      process.env.APP_URL?.trim() ||
+      `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const result = await dispatchAppsScriptWebhook({
+      event: 'admin_test_ping',
+      data: {
+        record_id: `test-${Date.now().toString().slice(-6)}`,
+        organization_name: 'EduBridge Automation Test',
+        title: 'Sample Verification Test Event',
+        contact_name: 'EduBridge Administrator',
+        contact_email: process.env.ADMIN_EMAIL?.trim() || 'admin@edubridge.test',
+        admin_dashboard_url: `${appBaseUrl}/admin`,
+      },
+    });
+    if (!result.configured) {
+      return res.status(400).json({
+        error: result.error || 'GOOGLE_APPS_SCRIPT_WEBHOOK_URL is not configured.',
+      });
+    }
+    if (!result.sent) {
+      return res.status(502).json({
+        error: result.error || 'Could not reach Google Apps Script webhook.',
+      });
+    }
+    return res.json({
+      ok: true,
+      message:
+        result.responseMessage ||
+        'Test event delivered to Google Apps Script (check your Google Sheet, Drive Doc, and Gmail).',
+    });
   });
 
   // Start background weekly digest task

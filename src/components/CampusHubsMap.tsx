@@ -312,8 +312,8 @@ function CampusMapExplorerInner() {
                     onClick={() => focusPlace(place)}
                   >
                     <Pin
-                      background={isSelected ? '#101A36' : '#7962F6'}
-                      borderColor={isSelected ? '#E6B85C' : '#5841D9'}
+                      background={isSelected ? '#081648' : '#5414DF'}
+                      borderColor={isSelected ? '#F59E0B' : '#420EB5'}
                       glyphColor="#FFFFFF"
                       scale={isSelected ? 1.2 : 1}
                     >

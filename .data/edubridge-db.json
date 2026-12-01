@@ -303,6 +303,333 @@
       "is_featured": false,
       "created_at": "2026-11-30T08:35:00Z",
       "updated_at": "2026-11-30T09:00:00Z"
+    },
+    {
+      "id": "sch-acumen-green-rise-2027",
+      "slug": "acumen-green-rise-east-africa-fellowship-2027",
+      "title": "Green RISE East Africa Fellowship 2027 (6-Month Short Fellowship)",
+      "provider_name": "Acumen Academy & Mastercard Foundation",
+      "provider_logo_url": null,
+      "provider_website": "https://fellowship.acumenacademy.org/",
+      "official_application_url": "https://fellowship.acumenacademy.org/",
+      "description": "A 6-month intensive leadership fellowship for women and youth green entrepreneurs across Uganda, Kenya, and East Africa building climate-resilient livelihoods and sustainable community enterprises.",
+      "eligibility": [
+        "Young leader or entrepreneur residing in Uganda or East Africa tackling climate and poverty challenges",
+        "Active involvement in a green enterprise, social venture, or community sustainability initiative",
+        "Committed to participating in the full 6-month hybrid learning and mentorship cohort"
+      ],
+      "benefits": [
+        "100% sponsored 6-month leadership & systems-change training",
+        "Travel and convening expenses covered for in-person East Africa labs",
+        "Access to Acumen Academy & Mastercard Foundation global alumni network"
+      ],
+      "required_documents": [
+        "Online fellowship application via fellowship.acumenacademy.org",
+        "Short venture or community impact statement",
+        "Two references / leadership endorsements"
+      ],
+      "education_level": "Diploma / Vocational",
+      "field_of_study": "Agriculture & Environment",
+      "funding_type": "Skills Training / Grant",
+      "location": "All Uganda",
+      "application_deadline": "2026-12-22",
+      "is_rolling": false,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": true,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-msft-datacenter-2027",
+      "slug": "microsoft-datacenter-academy-emea-africa-bootcamp-2027",
+      "title": "Microsoft Datacenter Academy — 12-Week Virtual Cloud & AI Bootcamp",
+      "provider_name": "Microsoft Philanthropies (EMEA & Africa Skilling)",
+      "provider_logo_url": null,
+      "provider_website": "https://azure.microsoft.com/en-us/explore/datacenter-academy",
+      "official_application_url": "https://azure.microsoft.com/en-us/explore/datacenter-academy",
+      "description": "Free 12-week virtual skilling bootcamp open to learners across Africa and EMEA, including Uganda. Builds job-ready skills in cloud computing, server hardware, networking, and AI infrastructure for cohorts starting in January.",
+      "eligibility": [
+        "Residents of eligible EMEA & African countries including Uganda",
+        "Strong interest in cloud infrastructure, networking, or data center operations",
+        "Reliable internet access for 12 weeks of virtual instructor-led and hands-on labs"
+      ],
+      "benefits": [
+        "100% tuition-free 12-week technical skilling bootcamp",
+        "Career readiness mentorship and cloud certification preparation",
+        "Direct exposure to AI and cloud infrastructure engineering tracks"
+      ],
+      "required_documents": [
+        "Online registration form",
+        "Brief statement of technical career interest",
+        "CV / academic background summary"
+      ],
+      "education_level": "Diploma / Vocational",
+      "field_of_study": "STEM & Engineering",
+      "funding_type": "Skills Training / Grant",
+      "location": "All Uganda",
+      "application_deadline": "2026-12-18",
+      "is_rolling": false,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": true,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-tor-fellowship-2027",
+      "slug": "tor-community-fellowship-2027",
+      "title": "The Tor Community Fellowship 2027 (Remote Stipend Fellowship)",
+      "provider_name": "The Tor Project",
+      "provider_logo_url": null,
+      "provider_website": "https://community.torproject.org/",
+      "official_application_url": "https://community.torproject.org/",
+      "description": "Remote, part-time short fellowship supporting technologists, journalists, researchers, and human rights defenders in Africa and the Global South working on internet freedom, censorship measurement, and digital privacy.",
+      "eligibility": [
+        "Technologists, journalists, researchers, or digital rights advocates in Africa including Uganda",
+        "Demonstrated engagement with digital privacy, censorship awareness, or community tech training",
+        "Available for part-time remote fellowship deliverables and mentorship check-ins"
+      ],
+      "benefits": [
+        "USD $500 monthly fellowship stipend",
+        "1-on-1 mentorship from The Tor Project community and engineering teams",
+        "Global networking with digital security practitioners"
+      ],
+      "required_documents": [
+        "Fellowship proposal and background summary",
+        "Portfolio or examples of prior community/research work"
+      ],
+      "education_level": "Postgraduate",
+      "field_of_study": "STEM & Engineering",
+      "funding_type": "Skills Training / Grant",
+      "location": "International for Ugandans",
+      "application_deadline": "2026-12-17",
+      "is_rolling": false,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-alx-africa-2027",
+      "slug": "alx-africa-sponsored-tech-data-ai-scholarships-2027",
+      "title": "ALX Africa Sponsored Tech, Data & AI Short Career Scholarships (2027)",
+      "provider_name": "ALX Africa & Mastercard Foundation",
+      "provider_logo_url": null,
+      "provider_website": "https://www.alxafrica.com/",
+      "official_application_url": "https://www.alxafrica.com/",
+      "description": "Cohort-based, heavily sponsored short-term tech and career accelerators (6 weeks to 12 months) across Data Science, AI Career Essentials (AiCE), Software Engineering, Cloud Computing, and Founders Academy for young Africans.",
+      "eligibility": [
+        "Young African learners and graduates aged 18–34 residing in Uganda or across Africa",
+        "Proficiency in written and spoken English with basic computer literacy",
+        "Commitment to 15–30 hours per week of online cohort coursework and peer labs"
+      ],
+      "benefits": [
+        "Sponsored tuition access through Mastercard Foundation & partner scholarships",
+        "Industry-recognized digital certificates and portfolio projects",
+        "Access to The ROOM Fellowship career placement & ALX Pathway university links"
+      ],
+      "required_documents": [
+        "Online ALX cohort application & short career aptitude assessment",
+        "National ID / Passport (for verification at onboarding)"
+      ],
+      "education_level": "Diploma / Vocational",
+      "field_of_study": "STEM & Engineering",
+      "funding_type": "Skills Training / Grant",
+      "location": "All Uganda",
+      "application_deadline": null,
+      "is_rolling": true,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": true,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-google-hustle-2027",
+      "slug": "google-hustle-academy-africa-bootcamp-2027",
+      "title": "Google Hustle Academy — Free AI & Business Strategy Short Bootcamps",
+      "provider_name": "Google Africa & UpSkill Universe",
+      "provider_logo_url": null,
+      "provider_website": "https://grow.google/intl/en_ssa/hustleacademy/",
+      "official_application_url": "https://grow.google/intl/en_ssa/hustleacademy/",
+      "description": "Short-format, zero-cost training series featuring 60-minute expert webinars and intensive 1-day virtual bootcamps equipping African youth, founders, and SMEs with practical AI tools, digital marketing, and growth strategy.",
+      "eligibility": [
+        "Entrepreneurs, students, and early-career professionals in Sub-Saharan Africa including Uganda",
+        "Access to a smartphone or computer with internet connectivity for virtual sessions"
+      ],
+      "benefits": [
+        "100% free virtual bootcamps and live Q&A coaching",
+        "Practical AI productivity, pitching, and digital sales playbooks",
+        "Certificate of completion and SME growth toolkit"
+      ],
+      "required_documents": [
+        "Short online sign-up form via Grow with Google Africa"
+      ],
+      "education_level": "Diploma / Vocational",
+      "field_of_study": "Business & Economics",
+      "funding_type": "Skills Training / Grant",
+      "location": "All Uganda",
+      "application_deadline": null,
+      "is_rolling": true,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-yali-rlc-ea-2027",
+      "slug": "yali-regional-leadership-center-east-africa-short-program",
+      "title": "YALI Regional Leadership Center East Africa (4–5 Week Intensive)",
+      "provider_name": "YALI RLC East Africa (Kenyatta University / USAID)",
+      "provider_logo_url": null,
+      "provider_website": "https://www.rlceastafrica.org/",
+      "official_application_url": "https://www.rlceastafrica.org/",
+      "description": "Fully funded 4-to-5-week residential and hybrid leadership training in Nairobi for young East & Central African leaders aged 18–35 across Business & Entrepreneurship, Civic Leadership, and Public Management.",
+      "eligibility": [
+        "Ugandan or East/Central African citizen aged 18–35",
+        "Demonstrated track record of leadership in community service, business, or public sector",
+        "Proficiency in English and availability for the 4–5 week cohort"
+      ],
+      "benefits": [
+        "Full tuition, program materials, and leadership coaching",
+        "Accommodation, meals, and regional travel covered for in-person cohorts",
+        "Lifetime membership in the YALI East Africa Alumni Network"
+      ],
+      "required_documents": [
+        "Online YALI RLC East Africa cohort application",
+        "Leadership essays and two reference contacts",
+        "National ID or Passport"
+      ],
+      "education_level": "Undergraduate",
+      "field_of_study": "Business & Economics",
+      "funding_type": "Full Tuition + Stipend",
+      "location": "International for Ugandans",
+      "application_deadline": null,
+      "is_rolling": true,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-csc-prof-2027",
+      "slug": "commonwealth-professional-academic-fellowships-uk-short-stay",
+      "title": "Commonwealth Professional & Academic Fellowships (6 Weeks – 3 Months UK)",
+      "provider_name": "Commonwealth Scholarship Commission in the UK (CSC)",
+      "provider_logo_url": null,
+      "provider_website": "https://cscuk.fcdo.gov.uk/",
+      "official_application_url": "https://cscuk.fcdo.gov.uk/",
+      "description": "Short-stay UK fellowships (6 weeks to 3 months) for mid-career Ugandan professionals and university academics to collaborate with UK host organizations on development impact, governance, health, or education.",
+      "eligibility": [
+        "Ugandan citizen or permanent resident in an eligible Commonwealth country",
+        "Minimum 5 years of relevant full-time work experience (for Professional strand) or academic post",
+        "Supported by a participating UK host organization for the short placement"
+      ],
+      "benefits": [
+        "Return economy airfare between Uganda and the UK",
+        "Full living allowance (stipend) and UK visa fee reimbursement",
+        "Arrival allowance and host organization placement support"
+      ],
+      "required_documents": [
+        "CSC online application and UK host confirmation",
+        "Academic certificates and employment verification",
+        "Two professional/academic references"
+      ],
+      "education_level": "Postgraduate",
+      "field_of_study": "All Eligible Disciplines",
+      "funding_type": "Full Tuition + Stipend",
+      "location": "International for Ugandans",
+      "application_deadline": null,
+      "is_rolling": true,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-tef-2027",
+      "slug": "tony-elumelu-foundation-entrepreneurship-programme-2027",
+      "title": "Tony Elumelu Foundation (TEF) 12-Week Entrepreneurship Training & $5,000 Grant",
+      "provider_name": "Tony Elumelu Foundation",
+      "provider_logo_url": null,
+      "provider_website": "https://www.tefconnect.com/",
+      "official_application_url": "https://www.tefconnect.com/",
+      "description": "Annual pan-African entrepreneurship scholarship offering 12 weeks of intensive online business management training, mentorship, and $5,000 in non-refundable seed capital. Applications typically open January 1 and close March 1.",
+      "eligibility": [
+        "Ugandan or African citizen aged 18 and above",
+        "Early-stage startup (0–5 years) or scalable for-profit business idea based in Africa",
+        "Complete the online business training & pitching milestones on TEFConnect"
+      ],
+      "benefits": [
+        "12-week structured online entrepreneurship & AI business training",
+        "Dedicated 1-on-1 business mentorship",
+        "USD $5,000 non-refundable seed capital upon selection"
+      ],
+      "required_documents": [
+        "TEFConnect online profile and business concept answers",
+        "Valid National ID or Passport for KYC verification"
+      ],
+      "education_level": "Diploma / Vocational",
+      "field_of_study": "Business & Economics",
+      "funding_type": "Skills Training / Grant",
+      "location": "All Uganda",
+      "application_deadline": "2027-03-01",
+      "is_rolling": false,
+      "status": "upcoming",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
+    },
+    {
+      "id": "sch-ala-2027",
+      "slug": "african-leadership-academy-diploma-scholarships-2027",
+      "title": "African Leadership Academy (ALA) Pre-University Diploma Scholarships",
+      "provider_name": "African Leadership Academy",
+      "provider_logo_url": null,
+      "provider_website": "https://www.africanleadershipacademy.org/",
+      "official_application_url": "https://www.africanleadershipacademy.org/",
+      "description": "Need-based scholarships and financial aid (covering up to 97% of admitted scholars) for high-potential secondary students aged 15–18 from Uganda and across Africa to pursue ALA’s two-year Cambridge A-Level & Entrepreneurial Leadership Diploma.",
+      "eligibility": [
+        "Aged 15–18 (born on or after September 1, 2008 for the 2027 cohort)",
+        "Completed or currently completing Senior 3 / Senior 4 (O-Level) or equivalent",
+        "Strong academic excellence, leadership potential, and community impact"
+      ],
+      "benefits": [
+        "Up to 100% need-based tuition, boarding, and meals coverage",
+        "University guidance counseling for global top universities",
+        "Pan-African leadership & entrepreneurial projects lab"
+      ],
+      "required_documents": [
+        "ALA online application & short essays",
+        "School academic reports from the last two years",
+        "Parent/guardian financial aid documentation"
+      ],
+      "education_level": "Secondary / A-Level",
+      "field_of_study": "All Eligible Disciplines",
+      "funding_type": "Full Tuition",
+      "location": "International for Ugandans",
+      "application_deadline": "2027-01-15",
+      "is_rolling": false,
+      "status": "open",
+      "verification_status": "verified",
+      "last_verified_at": "2026-12-01T08:30:00Z",
+      "is_featured": false,
+      "created_at": "2026-12-01T08:30:00Z",
+      "updated_at": "2026-12-01T08:30:00Z"
     }
   ],
   "saved_scholarships": [],

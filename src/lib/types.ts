@@ -201,6 +201,11 @@ export interface PartnerInquiry {
   partner_id: string | null;
   admin_notes: string | null;
   reviewed_at: string | null;
+  email_notification_status?: 'sent' | 'skipped_no_api_key' | 'failed';
+  email_notification_recipients?: string[];
+  email_notification_error?: string | null;
+  email_sent_at?: string | null;
+  zapier_forwarded?: boolean;
   created_at: string;
 }
 

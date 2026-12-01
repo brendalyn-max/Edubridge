@@ -6,16 +6,18 @@ export default function Footer() {
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center">
           <div>
-            <Link to="/" className="inline-flex items-center gap-2.5">
+            <Link
+              to="/"
+              className="inline-flex items-center rounded-2xl bg-white px-3.5 py-2 shadow-sm transition hover:opacity-95"
+            >
               <img
-                src="/edubridge-mark.png"
-                alt="EduBridge logo"
-                className="h-9 w-9 rounded-xl bg-white object-contain p-0.5 shadow-sm"
+                src="/edubridge-logo.jpeg"
+                alt="EduBridge — Where Opportunity Meets Potential"
+                className="h-11 w-auto object-contain"
               />
-              <span className="font-heading text-lg font-bold">EduBridge</span>
             </Link>
             <p className="mt-3 text-sm text-slate-300">
-              Where Opportunity Meets Potential.
+              Verified scholarship pathways for Ugandan students.
             </p>
           </div>
 
@@ -43,6 +45,9 @@ export default function Footer() {
             </Link>
             <Link to="/partner" className="transition-colors hover:text-white">
               Partner Portal
+            </Link>
+            <Link to="/admin" className="transition-colors hover:text-white">
+              Admin Console
             </Link>
             <Link to="/report" className="transition-colors hover:text-white">
               Report an Opportunity

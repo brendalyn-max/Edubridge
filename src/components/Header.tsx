@@ -29,15 +29,20 @@ export default function Header() {
         {/* Brand */}
         <Link
           to="/"
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-brand"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-brand"
         >
           <img
-            src="/edubridge-mark.png"
-            alt="EduBridge logo"
-            className="h-9 w-9 rounded-xl border border-lavender-border bg-white object-contain p-0.5 shadow-sm"
+            src="/edubridge-logo.jpeg"
+            alt="EduBridge — Where Opportunity Meets Potential"
+            className="hidden h-10 w-auto object-contain mix-blend-multiply sm:block md:h-11"
           />
-          <span className="font-heading text-lg font-bold tracking-tight text-navy">
-            EduBridge
+          <img
+            src="/edubridge-mark.jpeg"
+            alt="EduBridge logo"
+            className="h-9 w-9 object-contain mix-blend-multiply sm:hidden"
+          />
+          <span className="font-heading text-lg font-bold tracking-tight text-navy sm:hidden">
+            Edu<span className="text-violet-brand">Bridge</span>
           </span>
         </Link>
 
