@@ -19,6 +19,7 @@ import {
   EDUCATION_LEVELS,
   FIELDS_OF_STUDY,
   formatDateEAT,
+  getFieldLabel,
 } from '../lib/validation.ts';
 import ScholarshipCard from '../components/ScholarshipCard.tsx';
 import RecommendedForYou from '../components/RecommendedForYou.tsx';
@@ -179,23 +180,38 @@ export default function DashboardPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-violet-brand">
-            Student Workspace
+            Student Workspace · Registered Account
           </p>
           <h1 className="mt-1 font-heading text-2xl font-bold text-navy sm:text-3xl">
             Welcome, {activeProfile.full_name || activeProfile.email}
           </h1>
+          <p className="mt-1 text-xs text-slate-600">
+            Signed in as <strong className="text-navy">{activeProfile.email}</strong>
+            {activeProfile.education_level ? ` · ${activeProfile.education_level}` : ''}
+            {activeProfile.field_of_study
+              ? ` · ${getFieldLabel(activeProfile.field_of_study, activeProfile.education_level)}`
+              : ''}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            logout();
-            navigate('/');
-          }}
-          className="inline-flex items-center gap-2 self-start rounded-xl border border-lavender-border bg-white px-4 py-2.5 text-xs font-semibold text-navy hover:bg-rose-50 hover:text-rose-700 sm:self-auto"
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/discover"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-violet-brand px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-hover"
+          >
+            Browse Scholarships
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/');
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-lavender-border bg-white px-4 py-2.5 text-xs font-semibold text-navy hover:bg-rose-50 hover:text-rose-700"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </button>
+        </div>
       </div>
 
       {/* AI Recommendation Engine Component */}
@@ -210,7 +226,7 @@ export default function DashboardPage() {
 
       {/* Deadline Reminders + Weekly Email Digest + Profile */}
       <div className="mt-8 grid gap-6 lg:grid-cols-12">
-        <section className="rounded-2xl border border-lavender-border bg-white p-6 shadow-card lg:col-span-7">
+        <section className="min-w-0 rounded-2xl border border-lavender-border bg-white p-6 shadow-card lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Calendar className="h-5 w-5 text-violet-brand" />
@@ -318,7 +334,7 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="rounded-2xl border border-lavender-border bg-white p-6 shadow-card lg:col-span-5">
+        <section className="min-w-0 rounded-2xl border border-lavender-border bg-white p-6 shadow-card lg:col-span-5">
           <div className="flex items-center gap-2">
             <User className="h-5 w-5 text-violet-brand" />
             <h2 className="font-heading text-lg font-bold text-navy">
@@ -382,7 +398,9 @@ export default function DashboardPage() {
               </div>
               <div>
                 <label htmlFor="prof-field" className="block text-xs font-bold text-navy">
-                  Field of Study
+                  {educationLevel === 'Secondary / A-Level'
+                    ? 'A-Level Subject Track'
+                    : 'Field of Study'}
                 </label>
                 <select
                   id="prof-field"
@@ -393,7 +411,7 @@ export default function DashboardPage() {
                   <option value="">Not set</option>
                   {FIELDS_OF_STUDY.map((f) => (
                     <option key={f} value={f}>
-                      {f}
+                      {getFieldLabel(f, educationLevel)}
                     </option>
                   ))}
                 </select>

@@ -6,6 +6,7 @@ import express from 'express';
 import {
   attachOptionalUser,
   hashSecret,
+  hashSecretAsync,
   requireAdmin,
   requireAuth,
   requirePartner,
@@ -14,6 +15,7 @@ import {
   signAuthToken,
   verifyEnvAdminPasscode,
   verifySecret,
+  verifySecretAsync,
   type AuthedRequest,
 } from './server/auth.ts';
 import {
@@ -166,7 +168,7 @@ async function startServer() {
   });
 
   // Auth: Sign Up
-  app.post('/api/auth/signup', (req, res) => {
+  app.post('/api/auth/signup', async (req, res) => {
     const fullName = String(req.body?.full_name ?? '').trim();
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
@@ -192,7 +194,7 @@ async function startServer() {
         .json({ error: 'An account with this email address already exists.' });
     }
 
-    const { hash, salt } = hashSecret(password);
+    const { hash, salt } = await hashSecretAsync(password);
     const now = new Date().toISOString();
     const education_level = VALID_LEVELS.has(educationLevelRaw as EducationLevel)
       ? (educationLevelRaw as EducationLevel)
@@ -222,7 +224,7 @@ async function startServer() {
   });
 
   // Auth: Login
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
 
@@ -232,7 +234,7 @@ async function startServer() {
 
     const db = getDb();
     const user = db.users.find((u) => u.email.toLowerCase() === email);
-    if (!user || !verifySecret(password, user.password_hash, user.password_salt)) {
+    if (!user || !(await verifySecretAsync(password, user.password_hash, user.password_salt))) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
@@ -477,7 +479,7 @@ async function startServer() {
     }
   });
 
-  // Google Search Grounding: Live Cycle & Opportunity Verification
+  // Free Live Web & Official URL Verification
   app.post(
     '/api/scholarships/verify-live',
     attachOptionalUser,
@@ -507,11 +509,11 @@ async function startServer() {
         });
         return res.json(result);
       } catch (err) {
-        console.error('Live Google Search verification failed:', err);
+        console.error('Live web verification failed:', err);
         const message =
           err instanceof Error
             ? err.message
-            : 'Unable to run live Google Search verification right now.';
+            : 'Unable to run live web verification right now.';
         return res.status(502).json({ error: message });
       }
     }
@@ -970,7 +972,7 @@ async function startServer() {
       process.env.APP_URL?.trim() ||
       `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
 
-    const [emailOutcome, appsScriptOutcome] = await Promise.all([
+    void Promise.allSettled([
       sendPartnerOnboardingRequestEmails({
         inquiry,
         adminEmails,
@@ -980,26 +982,25 @@ async function startServer() {
         inquiry,
         appBaseUrl,
       }),
-    ]);
-
-    inquiry.email_notification_status = emailOutcome.status;
-    inquiry.email_notification_recipients = emailOutcome.recipients;
-    inquiry.email_notification_error = emailOutcome.error;
-    inquiry.email_sent_at = emailOutcome.sentAt;
-    inquiry.zapier_forwarded = Boolean(
-      emailOutcome.zapierForwarded || appsScriptOutcome.sent
-    );
-    saveDb();
+    ]).then(([emailRes, appsScriptRes]) => {
+      if (emailRes.status === 'fulfilled') {
+        inquiry.email_notification_status = emailRes.value.status;
+        inquiry.email_notification_recipients = emailRes.value.recipients;
+        inquiry.email_notification_error = emailRes.value.error;
+        inquiry.email_sent_at = emailRes.value.sentAt;
+        inquiry.zapier_forwarded = Boolean(
+          emailRes.value.zapierForwarded ||
+            (appsScriptRes.status === 'fulfilled' && appsScriptRes.value.sent)
+        );
+        saveDb();
+      }
+    });
 
     return res.status(201).json({
       inquiry,
-      emailStatus: emailOutcome.status,
+      emailStatus: inquiry.email_notification_status,
       message:
-        emailOutcome.status === 'sent'
-          ? 'Your onboarding request is registered on the EduBridge Admin Dashboard and email notifications have been sent.'
-          : emailOutcome.status === 'skipped_no_api_key'
-            ? 'Your onboarding request is registered on the EduBridge Admin Dashboard for review. (Live email delivery activates once RESEND_API_KEY is configured in Settings > Secrets.)'
-            : 'Your onboarding request is registered on the EduBridge Admin Dashboard for review, though automated email delivery could not be completed.',
+        'Your onboarding request is registered on the EduBridge Admin Dashboard for review.',
     });
   });
 

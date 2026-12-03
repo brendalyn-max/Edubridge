@@ -1,7 +1,5 @@
-import { Type } from '@google/genai';
 import { isScholarshipPubliclyVisible } from '../store.ts';
 import type { Scholarship, ScholarshipRecommendation } from '../../src/lib/types.ts';
-import { getAiClient, parseGeminiError, withGeminiRetry } from './geminiClient.ts';
 
 export async function generateScholarshipRecommendations(params: {
   educationLevel: string;
@@ -19,126 +17,83 @@ export async function generateScholarshipRecommendations(params: {
     return [];
   }
 
-  const ai = getAiClient();
   const savedSet = new Set(savedIds);
+  const normalizedLevel = educationLevel.trim().toLowerCase();
+  const normalizedField = fieldOfStudy.trim().toLowerCase();
 
-  const catalogSummary = pool.map((s) => ({
-    id: s.id,
-    title: s.title,
-    provider: s.provider_name,
-    education_level: s.education_level,
-    field_of_study: s.field_of_study,
-    funding_type: s.funding_type,
-    location: s.location,
-    status: s.status,
-    verification_status: s.verification_status,
-    application_deadline: s.application_deadline,
-    is_rolling: s.is_rolling,
-    already_saved: savedSet.has(s.id),
-    eligibility_summary: s.eligibility.slice(0, 3),
-    required_documents: s.required_documents.slice(0, 3),
-    description: s.description.slice(0, 220),
-  }));
+  const scored = pool.map((s) => {
+    let score = 45;
+    const reasons: string[] = [];
 
-  const prompt = [
-    'You are the EduBridge scholarship matching advisor for Ugandan students.',
-    'Student Profile:',
-    `- Education Level: ${educationLevel}`,
-    `- Field of Study: ${fieldOfStudy}`,
-    '',
-    'Available Scholarships Database (JSON):',
-    JSON.stringify(catalogSummary),
-    '',
-    'Task: Select up to 4 best-matching scholarships from the database above for this student.',
-    'Prioritize verified, open scholarships that align with their education level and field of study (including "All Eligible Disciplines" where relevant).',
-    'Only use exact scholarship IDs present in the database above. Never invent IDs or scholarships.',
-  ].join('\n');
+    if (normalizedLevel && s.education_level.toLowerCase() === normalizedLevel) {
+      score += 32;
+      reasons.push(`Matches your education level (${s.education_level}).`);
+    }
 
-  const callModel = (model: string) =>
-    withGeminiRetry(
-      () =>
-        ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            systemInstruction:
-              'Be concise, factual, and encouraging. Ground every reason strictly in the provided scholarship attributes and student profile.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                recommendations: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      scholarshipId: { type: Type.STRING },
-                      matchScore: { type: Type.INTEGER },
-                      matchLabel: { type: Type.STRING },
-                      reason: { type: Type.STRING },
-                      nextStep: { type: Type.STRING },
-                    },
-                    required: ['scholarshipId', 'matchScore', 'matchLabel', 'reason', 'nextStep'],
-                  },
-                },
-              },
-              required: ['recommendations'],
-            },
-          },
-        }),
-      1
-    );
-
-  const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
-  let rawText = '';
-  let lastErr: unknown;
-
-  for (let i = 0; i < modelsToTry.length; i++) {
-    try {
-      const response = await callModel(modelsToTry[i]);
-      rawText = (response.text ?? '').trim();
-      if (!rawText) {
-        throw new Error('The recommendation service returned an empty response.');
-      }
-      lastErr = null;
-      break;
-    } catch (err) {
-      lastErr = err;
-      const parsedErr = parseGeminiError(err);
-      if (i === modelsToTry.length - 1 || !parsedErr.isQuotaOrUnavailable) {
-        throw new Error(parsedErr.userMessage);
+    if (normalizedField) {
+      if (s.field_of_study.toLowerCase() === normalizedField) {
+        score += 20;
+        reasons.push(
+          normalizedLevel === 'secondary / a-level'
+            ? `Fits your A-Level track (${s.field_of_study}).`
+            : `Directly fits your field (${s.field_of_study}).`
+        );
+      } else if (s.field_of_study === 'All Eligible Disciplines') {
+        score += 14;
+        reasons.push(
+          normalizedLevel === 'secondary / a-level'
+            ? 'Open to all A-Level Arts, Science, and Technical combinations.'
+            : 'Open to all eligible disciplines including your field.'
+        );
       }
     }
-  }
 
-  if (lastErr) {
-    throw new Error(parseGeminiError(lastErr).userMessage);
-  }
+    if (s.funding_type.includes('Full')) {
+      score += 6;
+    }
 
-  let parsed: { recommendations?: ScholarshipRecommendation[] };
-  try {
-    parsed = JSON.parse(rawText) as { recommendations?: ScholarshipRecommendation[] };
-  } catch {
-    throw new Error('Could not parse structured recommendations from the AI response.');
-  }
+    if (s.is_featured) {
+      score += 4;
+    }
 
-  const scholarshipById = new Map(scholarships.map((s) => [s.id, s]));
-  const seen = new Set<string>();
-  const validated: ScholarshipRecommendation[] = [];
+    if (savedSet.has(s.id)) {
+      score += 3;
+      reasons.push('Already saved in your checklist.');
+    }
 
-  for (const item of parsed.recommendations ?? []) {
-    const match = scholarshipById.get(item.scholarshipId);
-    if (!match || seen.has(item.scholarshipId)) continue;
-    seen.add(item.scholarshipId);
-    validated.push({
-      scholarshipId: item.scholarshipId,
-      matchScore: Math.max(0, Math.min(100, Math.round(Number(item.matchScore) || 75))),
-      matchLabel: String(item.matchLabel || 'Recommended Match').slice(0, 40),
-      reason: String(item.reason || '').slice(0, 280),
-      nextStep: String(item.nextStep || '').slice(0, 200),
-      scholarship: match,
-    });
-  }
+    const boundedScore = Math.max(50, Math.min(99, score));
+    const matchLabel =
+      boundedScore >= 85
+        ? 'Top Match'
+        : boundedScore >= 70
+          ? 'Strong Match'
+          : 'Good Match';
 
-  return validated.slice(0, 4);
+    const reason =
+      reasons.length > 0
+        ? reasons.join(' ')
+        : `Verified ${s.funding_type} opportunity (${s.location}).`;
+
+    const nextStep = s.official_application_url
+      ? `Prepare ${s.required_documents.length || 3} required document(s) and apply on the official portal${
+          s.is_rolling
+            ? ' (rolling intake).'
+            : s.application_deadline
+              ? ` before ${s.application_deadline}.`
+              : '.'
+        }`
+      : 'Check the provider website for the next official call announcement.';
+
+    return {
+      scholarshipId: s.id,
+      matchScore: boundedScore,
+      matchLabel,
+      reason,
+      nextStep,
+      scholarship: s,
+    };
+  });
+
+  scored.sort((a, b) => b.matchScore - a.matchScore);
+  return scored.slice(0, 4);
 }

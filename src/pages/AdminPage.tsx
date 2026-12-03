@@ -800,7 +800,7 @@ export default function AdminPage() {
         setLiveVerifyResult({
           targetId: params.targetId,
           title: params.title,
-          error: resData.error || 'Could not verify with Google Search right now.',
+          error: resData.error || 'Could not verify the official link right now.',
         });
         return;
       }
@@ -813,7 +813,7 @@ export default function AdminPage() {
       setLiveVerifyResult({
         targetId: params.targetId,
         title: params.title,
-        error: 'Network error running Google Search verification.',
+        error: 'Network error running live web verification.',
       });
     } finally {
       setVerifyingTargetId(null);
@@ -2577,7 +2577,7 @@ export default function AdminPage() {
                     ) : (
                       <Globe className="h-3.5 w-3.5" />
                     )}
-                    Verify via Google Search
+                    Verify Official Web Link
                   </button>
                   {sub.review_status === 'pending' && (
                     <>
@@ -2824,7 +2824,7 @@ export default function AdminPage() {
             <div>
               <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-brand">
                 <Globe className="h-3.5 w-3.5" />
-                Google Search Verification · {liveVerifyResult.title}
+                Live Web Link Verification · {liveVerifyResult.title}
               </p>
               <h2 className="mt-1 font-heading text-base font-bold text-navy">
                 Live Web Verification Report

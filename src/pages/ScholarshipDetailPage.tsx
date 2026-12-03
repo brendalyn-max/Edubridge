@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Scholarship } from '../lib/types.ts';
 import { useAuth } from '../lib/auth-context.tsx';
-import { formatDateEAT } from '../lib/validation.ts';
+import { formatDateEAT, getFieldLabel } from '../lib/validation.ts';
 import ApplyActions from '../components/ApplyActions.tsx';
 import DocumentChecklist from '../components/DocumentChecklist.tsx';
 import LiveSearchVerifier from '../components/LiveSearchVerifier.tsx';
@@ -123,7 +123,9 @@ export default function ScholarshipDetailPage() {
                 Awaiting Verification
               </span>
             )}
-            <span className="text-violet-brand">{scholarship.field_of_study}</span>
+            <span className="text-violet-brand">
+              {getFieldLabel(scholarship.field_of_study, scholarship.education_level)}
+            </span>
             <span aria-hidden="true" className="text-slate-300">
               ·
             </span>
@@ -180,7 +182,7 @@ export default function ScholarshipDetailPage() {
 
       {/* Main Content + Sticky Sidebar */}
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-8">
+        <div className="min-w-0 space-y-6 lg:col-span-8">
           <section className="rounded-2xl border border-lavender-border bg-white p-6 shadow-card">
             <h2 className="font-heading text-lg font-bold text-navy">
               Opportunity Description
@@ -239,7 +241,7 @@ export default function ScholarshipDetailPage() {
           />
         </div>
 
-        <aside className="lg:col-span-4">
+        <aside className="min-w-0 lg:col-span-4">
           <div className="sticky top-24 space-y-4 rounded-3xl border border-lavender-border bg-white p-6 shadow-card">
             <p className="text-[10px] font-bold uppercase tracking-widest text-violet-brand">
               Application Summary
@@ -249,30 +251,30 @@ export default function ScholarshipDetailPage() {
             </h2>
 
             <dl className="divide-y divide-slate-100 text-xs">
-              <div className="flex justify-between py-2.5">
+              <div className="flex justify-between gap-2 py-2.5">
                 <dt className="text-slate-500">Deadline</dt>
-                <dd className="font-semibold tabular-nums text-navy">
+                <dd className="text-right font-semibold tabular-nums text-navy">
                   {formatDateEAT(
                     scholarship.application_deadline,
                     scholarship.is_rolling
                   )}
                 </dd>
               </div>
-              <div className="flex justify-between py-2.5">
+              <div className="flex justify-between gap-2 py-2.5">
                 <dt className="text-slate-500">Status</dt>
-                <dd className="font-semibold capitalize text-navy">
+                <dd className="text-right font-semibold capitalize text-navy">
                   {scholarship.status}
                 </dd>
               </div>
-              <div className="flex justify-between py-2.5">
+              <div className="flex justify-between gap-2 py-2.5">
                 <dt className="text-slate-500">Level</dt>
-                <dd className="font-semibold text-navy">{scholarship.education_level}</dd>
+                <dd className="text-right font-semibold text-navy">{scholarship.education_level}</dd>
               </div>
-              <div className="flex justify-between py-2.5">
+              <div className="flex justify-between gap-2 py-2.5">
                 <dt className="text-slate-500">Funding</dt>
-                <dd className="font-semibold text-navy">{scholarship.funding_type}</dd>
+                <dd className="text-right font-semibold text-navy">{scholarship.funding_type}</dd>
               </div>
-              <div className="flex justify-between py-2.5">
+              <div className="flex justify-between gap-2 py-2.5">
                 <dt className="text-slate-500">Last Verified</dt>
                 <dd className="inline-flex items-center gap-1 font-semibold tabular-nums text-navy">
                   <Clock className="h-3 w-3 text-slate-400" />
@@ -285,7 +287,7 @@ export default function ScholarshipDetailPage() {
 
             <div className="rounded-xl border border-lavender-border bg-lavender-surface p-3 text-xs">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Official Provider Website
+                Provider Information Portal
               </p>
               <a
                 href={scholarship.provider_website}

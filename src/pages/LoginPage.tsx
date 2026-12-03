@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { LogIn } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, LogIn } from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
 import type { UserProfile } from '../lib/types.ts';
 
@@ -12,7 +12,7 @@ function getSafeNextPath(raw: string | null): string | null {
 export default function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { setSession } = useAuth();
+  const { user, logout, setSession } = useAuth();
   const initialMsg = searchParams.get('message');
   const nextPath = getSafeNextPath(searchParams.get('next'));
 
@@ -90,8 +90,38 @@ export default function LoginPage() {
         <p className="mt-1.5 text-xs text-slate-600">
           {nextPath === '/admin'
             ? 'Sign in with your EduBridge account, or create a new account first if you have not registered on this site yet.'
-            : 'Sign in to access your saved scholarships, weekly deadline digests, and AI matches. Browsing scholarships never requires an account.'}
+            : 'Sign in to access your saved scholarships, weekly deadline digests, and tailored matches. Browsing scholarships never requires an account.'}
         </p>
+
+        {user && nextPath !== '/admin' && (
+          <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="min-w-0">
+                <p className="font-bold">
+                  Already signed in as {user.full_name}
+                </p>
+                <p className="mt-0.5 truncate text-emerald-800">{user.email}</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Open My Dashboard
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-xl px-2.5 py-2 text-xs font-semibold text-emerald-800 hover:underline"
+              >
+                Use another account
+              </button>
+            </div>
+          </div>
+        )}
 
         {initialMsg && (
           <div className="mt-4 rounded-xl bg-lavender-brand px-3.5 py-2.5 text-xs font-medium text-violet-brand">
@@ -142,10 +172,19 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-hover disabled:opacity-70"
           >
-            <LogIn className="h-4 w-4" />
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Signing you in...
+              </>
+            ) : (
+              <>
+                <LogIn className="h-4 w-4" />
+                Sign In
+              </>
+            )}
           </button>
         </form>
 

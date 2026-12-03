@@ -16,6 +16,7 @@ import {
   EDUCATION_LEVELS,
   FIELDS_OF_STUDY,
   formatDateEAT,
+  getFieldLabel,
 } from '../lib/validation.ts';
 
 interface RecommendedForYouProps {
@@ -113,7 +114,7 @@ export default function RecommendedForYou({
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-violet-brand">
             <Sparkles className="h-3.5 w-3.5 text-gold-brand" />
-            AI Profile Match
+            Smart Profile Match
           </div>
           <h2 className="mt-1 font-heading text-xl font-bold text-navy">
             Recommended for You
@@ -171,7 +172,9 @@ export default function RecommendedForYou({
               htmlFor="rec-field"
               className="block text-xs font-bold text-navy"
             >
-              Field of Study
+              {quickLevel === 'Secondary / A-Level'
+                ? 'A-Level Subject Track'
+                : 'Field of Study'}
             </label>
             <select
               id="rec-field"
@@ -183,7 +186,7 @@ export default function RecommendedForYou({
               <option value="">Select field...</option>
               {FIELDS_OF_STUDY.map((f) => (
                 <option key={f} value={f}>
-                  {f}
+                  {getFieldLabel(f, quickLevel)}
                 </option>
               ))}
             </select>

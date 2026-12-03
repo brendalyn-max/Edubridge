@@ -9,14 +9,14 @@ export default function CampusMapPage() {
         <div>
           <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-violet-brand">
             <MapPin className="h-3.5 w-3.5" />
-            Google Maps Platform · Uganda &amp; Regional Hubs
+            OpenStreetMap · Uganda &amp; Regional Hubs
           </p>
           <h1 className="mt-1 font-heading text-2xl font-bold text-navy sm:text-3xl">
             Universities, Study Centres &amp; Scholarship Offices
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">
             Locate Ugandan universities, public libraries, exam certification centres, and
-            education ministry offices powered by live Google Places data.
+            education ministry offices with interactive OpenStreetMap directions.
           </p>
         </div>
 

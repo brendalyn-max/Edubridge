@@ -180,7 +180,7 @@ export default function LiveSearchVerifier({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="e.g., Commonwealth Shared Scholarships 2027 Uganda deadline or DAAD In-Region..."
-          aria-label="Live Google Search scholarship query"
+          aria-label="Live scholarship web verification query"
           className="flex-1 rounded-xl border border-lavender-border bg-lavender-surface px-3.5 py-2.5 text-xs text-navy placeholder:text-slate-400 focus:border-violet-brand focus:bg-white focus:outline-none sm:text-sm"
         />
         <button

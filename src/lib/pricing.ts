@@ -68,7 +68,7 @@ export const PARTNER_PRICING_PLANS: PartnerPricingPlan[] = [
     features: [
       'Unlimited active scholarship & fellowship listings',
       '5 Featured Homepage spotlight slots across intakes',
-      'Same-day verification + live Google Search cycle checks',
+      'Same-day verification + live official link cycle checks',
       'Dedicated onboarding support & multi-intake scheduling',
     ],
   },

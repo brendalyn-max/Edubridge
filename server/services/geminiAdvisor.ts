@@ -1,25 +1,5 @@
-import type { Content, GenerateContentResponse } from '@google/genai';
 import type { ChatModelMode, GroundingSource, Scholarship } from '../../src/lib/types.ts';
-import { getAiClient, parseGeminiError, withGeminiRetry } from './geminiClient.ts';
 import { performLiveWebSearch } from './webSearch.ts';
-
-const NATIVE_SEARCH_COOLDOWN_MS = 5 * 60 * 1000;
-let nativeSearchCooldownUntil = 0;
-
-function isNativeSearchInCooldown(): boolean {
-  return Date.now() < nativeSearchCooldownUntil;
-}
-
-function noteNativeSearchOutcome(err: unknown): void {
-  const parsed = parseGeminiError(err);
-  if (
-    parsed.code === 429 ||
-    parsed.rawMessage.toUpperCase().includes('RESOURCE_EXHAUSTED') ||
-    parsed.rawMessage.toUpperCase().includes('QUOTA')
-  ) {
-    nativeSearchCooldownUntil = Date.now() + NATIVE_SEARCH_COOLDOWN_MS;
-  }
-}
 
 interface CachedVerifyResult {
   expiresAt: number;
@@ -53,84 +33,53 @@ function setCachedVerify(key: string, data: CachedVerifyResult['data']): void {
   verifyCache.set(key, { expiresAt: Date.now() + VERIFY_CACHE_TTL_MS, data });
 }
 
-function extractGroundingSources(response: GenerateContentResponse): GroundingSource[] {
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-  if (!Array.isArray(chunks)) return [];
-
-  const seen = new Set<string>();
-  const sources: GroundingSource[] = [];
-
-  for (const chunk of chunks) {
-    const uri = chunk?.web?.uri?.trim();
-    if (!uri || seen.has(uri)) continue;
-    if (!uri.startsWith('https://') && !uri.startsWith('http://')) continue;
-    seen.add(uri);
-    sources.push({
-      uri,
-      title: (chunk?.web?.title ?? uri).trim() || uri,
-    });
-  }
-  return sources;
+function formatDeadline(s: Scholarship): string {
+  if (s.is_rolling) return 'Rolling Admissions';
+  return s.application_deadline || 'Check official portal';
 }
 
-function normalizeConversationMessages(
-  messages: Array<{ role: 'user' | 'model'; text: string }>
-): Array<{ role: 'user' | 'model'; text: string }> {
-  const cleaned = messages
-    .map((m) => ({
-      role: m.role,
-      text: m.text.trim(),
-    }))
-    .filter((m) => m.text.length > 0);
+function scoreScholarshipForQuery(
+  s: Scholarship,
+  tokens: string[],
+  studentContext?: { educationLevel?: string; fieldOfStudy?: string }
+): number {
+  let score = 0;
+  const hay = [
+    s.title,
+    s.provider_name,
+    s.education_level,
+    s.field_of_study,
+    s.funding_type,
+    s.location,
+    s.description,
+    ...s.eligibility,
+    ...s.benefits,
+  ]
+    .join(' ')
+    .toLowerCase();
 
-  while (cleaned.length > 0 && cleaned[0].role === 'model') {
-    cleaned.shift();
-  }
-
-  const alternating: Array<{ role: 'user' | 'model'; text: string }> = [];
-  for (const turn of cleaned) {
-    const prev = alternating[alternating.length - 1];
-    if (prev && prev.role === turn.role) {
-      prev.text = `${prev.text}\n\n${turn.text}`;
-    } else {
-      alternating.push({ ...turn });
+  for (const tok of tokens) {
+    if (hay.includes(tok)) {
+      score += 10;
     }
   }
 
-  return alternating;
-}
-
-function formatLiveWebResultsForPrompt(params: {
-  results: Array<{ title: string; uri: string; snippet: string }>;
-  officialPage: {
-    url: string;
-    reachable: boolean;
-    statusCode?: number;
-    pageTitle?: string;
-    excerpt?: string;
-  } | null;
-}): string {
-  const parts: string[] = [];
-
-  if (params.officialPage) {
-    parts.push(
-      `Official Portal Check (${params.officialPage.url}): reachable=${params.officialPage.reachable}${
-        params.officialPage.statusCode ? `, status=${params.officialPage.statusCode}` : ''
-      }${params.officialPage.pageTitle ? `, title="${params.officialPage.pageTitle}"` : ''}`
-    );
-    if (params.officialPage.excerpt) {
-      parts.push(`Official Page Excerpt: ${params.officialPage.excerpt}`);
-    }
+  if (
+    studentContext?.educationLevel &&
+    s.education_level.toLowerCase() === studentContext.educationLevel.toLowerCase()
+  ) {
+    score += 6;
   }
-
-  if (params.results.length > 0) {
-    parts.push('Live Web Search Results:');
-    for (const r of params.results) {
-      parts.push(`- ${r.title} (${r.uri}): ${r.snippet || 'No snippet available.'}`);
-    }
+  if (
+    studentContext?.fieldOfStudy &&
+    (s.field_of_study.toLowerCase().includes(studentContext.fieldOfStudy.toLowerCase()) ||
+      s.field_of_study === 'All Eligible Disciplines')
+  ) {
+    score += 4;
   }
-
-  return parts.join('\n');
+  if (s.status !== 'expired') score += 5;
+  if (s.is_featured) score += 2;
+  return score;
 }
 
 export async function runScholarshipAdvisorChat(params: {
@@ -149,203 +98,135 @@ export async function runScholarshipAdvisorChat(params: {
   groundingSources: GroundingSource[];
   notice?: string;
 }> {
-  const { messages, mode, useWebSearch, catalogSnapshot, studentContext } = params;
-  const normalized = normalizeConversationMessages(messages);
+  const { messages, useWebSearch, catalogSnapshot, studentContext } = params;
+  const lastTurn = [...messages].reverse().find((m) => m.role === 'user')?.text ?? '';
+  const lower = lastTurn.toLowerCase();
+  const visible = catalogSnapshot.filter((s) => s.status !== 'expired');
+  const pool = visible.length > 0 ? visible : catalogSnapshot;
 
-  if (normalized.length === 0) {
-    throw new Error('Please enter a message to start the conversation.');
-  }
+  const sources: GroundingSource[] = [];
+  let webSummaryLines: string[] = [];
 
-  const lastMessage = normalized[normalized.length - 1];
-  if (lastMessage.role !== 'user' || !lastMessage.text) {
-    throw new Error('Please enter a non-empty question for the Scholarship Advisor.');
-  }
-
-  const ai = getAiClient();
-
-  const catalogDigest = catalogSnapshot
-    .filter((s) => s.status !== 'expired')
-    .slice(0, 15)
-    .map(
-      (s) =>
-        `- ${s.title} (${s.provider_name}) | Level: ${s.education_level} | Field: ${s.field_of_study} | Funding: ${s.funding_type} | Deadline: ${
-          s.is_rolling ? 'Rolling' : s.application_deadline ?? 'Check portal'
-        } | Verification: ${s.verification_status} | Path: /scholarships/${s.slug}`
-    )
-    .join('\n');
-
-  const profileLine =
-    studentContext?.educationLevel || studentContext?.fieldOfStudy
-      ? `Current signed-in student profile: ${studentContext.fullName ?? 'Student'}, Education Level: ${
-          studentContext.educationLevel || 'Not specified'
-        }, Field of Study: ${studentContext.fieldOfStudy || 'Not specified'}.`
-      : 'Student is browsing as a guest or has not completed their profile.';
-
-  const baseSystemInstruction = [
-    'You are the EduBridge Scholarship Advisor, a warm, knowledgeable, practical guidance assistant for Ugandan students seeking verified local and international scholarships.',
-    'Keep responses concise, structured with short clear bullet points when helpful, and grounded in truth.',
-    'Never promise or guarantee scholarship awards, and always remind students to verify final requirements on the official provider portal before submitting documents.',
-    'Warn students against scholarship scams that ask for application fees via mobile money.',
-    profileLine,
-    '',
-    'Verified / Active EduBridge Directory Snapshot:',
-    catalogDigest || 'No active scholarships listed.',
-  ].join('\n');
-
-  const priorHistory: Content[] = normalized.slice(0, -1).map((m) => ({
-    role: m.role,
-    parts: [{ text: m.text }],
-  }));
-
-  const sendWithModel = async (
-    targetModel: string,
-    enableNativeSearch: boolean,
-    extraContext?: string,
-    retries = 0
-  ) => {
-    const sysInstruction = extraContext
-      ? `${baseSystemInstruction}\n\n${extraContext}`
-      : baseSystemInstruction;
-    return withGeminiRetry(async () => {
-      const chat = ai.chats.create({
-        model: targetModel,
-        history: priorHistory,
-        config: {
-          systemInstruction: sysInstruction,
-          maxOutputTokens: 700,
-          ...(enableNativeSearch ? { tools: [{ googleSearch: {} }] } : {}),
-        },
-      });
-      return chat.sendMessage({
-        message: lastMessage.text,
-      });
-    }, retries);
-  };
-
-  const preferredModel = mode === 'fast' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
-
-  if (useWebSearch) {
-    let lastNativeErr: unknown;
-    // Always start live server web search immediately so there is zero sequential stall
-    const liveSearchPromise = performLiveWebSearch(lastMessage.text);
-
-    if (!isNativeSearchInCooldown() && mode !== 'fast') {
-      try {
-        const response = await sendWithModel(preferredModel, true, undefined, 0);
-        const reply = (response.text ?? '').trim();
-        if (!reply) {
-          throw new Error(
-            'The AI advisor returned an empty response. Please try rephrasing your question.'
-          );
-        }
-        return {
-          reply,
-          modelUsed: preferredModel,
-          groundingSources: extractGroundingSources(response),
-        };
-      } catch (err) {
-        lastNativeErr = err;
-        noteNativeSearchOutcome(err);
-        const parsed = parseGeminiError(err);
-        if (!parsed.isQuotaOrUnavailable) {
-          throw new Error(parsed.userMessage);
-        }
-      }
-    }
-
-    const liveSearch = await liveSearchPromise;
-    const textModels =
-      preferredModel === 'gemini-4-hydrogen'
-        ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']
-        : ['gemini-3.1-flash-lite'];
-
-    if (liveSearch.results.length > 0) {
-      const webContext = [
-        'Live Web Search Results retrieved right now (use these factual snippets and URLs to answer accurately; cite only URLs listed here or EduBridge /scholarships paths):',
-        formatLiveWebResultsForPrompt({
-          results: liveSearch.results,
-          officialPage: liveSearch.officialPage,
-        }),
-      ].join('\n');
-
-      for (let i = 0; i < textModels.length; i++) {
-        try {
-          const response = await sendWithModel(textModels[i], false, webContext, i === 0 ? 0 : 1);
-          const reply = (response.text ?? '').trim();
-          if (!reply) {
-            throw new Error('The AI advisor returned an empty response.');
-          }
-          return {
-            reply,
-            modelUsed: textModels[i],
-            groundingSources: liveSearch.sources,
-          };
-        } catch (err) {
-          lastNativeErr = err;
-          const parsed = parseGeminiError(err);
-          if (i === textModels.length - 1 || !parsed.isQuotaOrUnavailable) {
-            throw new Error(parsed.userMessage);
-          }
-        }
-      }
-    }
-
-    for (let i = 0; i < textModels.length; i++) {
-      try {
-        const response = await sendWithModel(textModels[i], false, undefined, i === 0 ? 0 : 1);
-        const reply = (response.text ?? '').trim();
-        if (!reply) {
-          throw new Error('The AI advisor returned an empty response.');
-        }
-        return {
-          reply,
-          modelUsed: textModels[i],
-          groundingSources: [],
-          notice:
-            'Live Web Search returned no reachable results right now, so this answer is based on EduBridge’s verified directory.',
-        };
-      } catch (err) {
-        lastNativeErr = err;
-        const parsed = parseGeminiError(err);
-        if (i === textModels.length - 1 || !parsed.isQuotaOrUnavailable) {
-          throw new Error(parsed.userMessage);
-        }
-      }
-    }
-    throw new Error(parseGeminiError(lastNativeErr).userMessage);
-  }
-
-  // Standard (non-web-search) chat path
-  const models =
-    preferredModel === 'gemini-3.1-flash-lite'
-      ? ['gemini-3.1-flash-lite']
-      : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
-
-  let lastErr: unknown;
-  for (let i = 0; i < models.length; i++) {
+  if (useWebSearch && lastTurn.trim().length >= 3) {
     try {
-      const response = await sendWithModel(models[i], false, undefined, i === 0 ? 0 : 1);
-      const reply = (response.text ?? '').trim();
-      if (!reply) {
-        throw new Error(
-          'The AI advisor returned an empty response. Please try rephrasing your question.'
-        );
+      const live = await performLiveWebSearch(lastTurn);
+      for (const s of live.sources.slice(0, 4)) {
+        sources.push(s);
       }
-      return {
-        reply,
-        modelUsed: models[i],
-        groundingSources: [],
-      };
-    } catch (err) {
-      lastErr = err;
-      const parsed = parseGeminiError(err);
-      if (i === models.length - 1 || !parsed.isQuotaOrUnavailable) {
-        throw new Error(parsed.userMessage);
+      if (live.results.length > 0) {
+        webSummaryLines = live.results
+          .slice(0, 3)
+          .map((r) => `- **${r.title}** (${r.uri})${r.snippet ? `: ${r.snippet}` : ''}`);
       }
+    } catch {
+      // Ignore web lookup timeouts and continue with local catalog answer
     }
   }
 
-  throw new Error(parseGeminiError(lastErr).userMessage);
+  // Intent matching over local verified catalog
+  let matched: Scholarship[] = [];
+
+  if (
+    lower.includes('s.5') ||
+    lower.includes('s5') ||
+    lower.includes('s.6') ||
+    lower.includes('s6') ||
+    lower.includes('a level') ||
+    lower.includes('a-level') ||
+    lower.includes('secondary') ||
+    lower.includes('uace') ||
+    lower.includes('uce')
+  ) {
+    matched = pool.filter((s) => s.education_level === 'Secondary / A-Level');
+  } else if (
+    lower.includes('undergrad') ||
+    lower.includes('bachelor') ||
+    lower.includes('degree')
+  ) {
+    matched = pool.filter((s) => s.education_level === 'Undergraduate');
+  } else if (
+    lower.includes('diploma') ||
+    lower.includes('vocational') ||
+    lower.includes('bootcamp') ||
+    lower.includes('short course')
+  ) {
+    matched = pool.filter((s) => s.education_level === 'Diploma / Vocational');
+  } else if (
+    lower.includes('master') ||
+    lower.includes('phd') ||
+    lower.includes('postgrad') ||
+    lower.includes('chevening') ||
+    lower.includes('qecs')
+  ) {
+    matched = pool.filter((s) => s.education_level === 'Postgraduate');
+  }
+
+  if (matched.length === 0) {
+    const tokens = lower
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !['the', 'and', 'for', 'with', 'how', 'what', 'can', 'are'].includes(t));
+
+    matched = [...pool]
+      .map((s) => ({
+        scholarship: s,
+        score: scoreScholarshipForQuery(s, tokens, studentContext),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((item) => item.scholarship);
+  }
+
+  const parts: string[] = [];
+
+  if (/^(hi|hello|hey|good morning|good afternoon)\b/i.test(lower.trim())) {
+    parts.push(
+      `Hello${studentContext?.fullName ? ` ${studentContext.fullName.split(' ')[0]}` : ''}! Here are verified scholarship options currently open on EduBridge:`
+    );
+  } else if (lower.includes('document') || lower.includes('prepare') || lower.includes('checklist')) {
+    parts.push(
+      'For Ugandan scholarship applications, keep clear scanned copies of your **National ID (or Birth Certificate/Passport)**, certified **UCE/UACE or university transcripts**, **admission/recommendation letters**, and a concise **personal statement**. Here are matching opportunities and their exact document lists:'
+    );
+  } else if (lower.includes('deadline') || lower.includes('closing') || lower.includes('soon')) {
+    matched = [...pool]
+      .filter((s) => s.application_deadline)
+      .sort(
+        (a, b) =>
+          new Date(a.application_deadline!).getTime() -
+          new Date(b.application_deadline!).getTime()
+      )
+      .slice(0, 4);
+    parts.push('Here are the closest upcoming scholarship deadlines in our verified directory:');
+  } else {
+    parts.push(
+      `Here are the top verified EduBridge opportunities matching your question${
+        studentContext?.educationLevel ? ` (${studentContext.educationLevel})` : ''
+      }:`
+    );
+  }
+
+  for (const s of matched.slice(0, 3)) {
+    const docs = s.required_documents.slice(0, 2).join('; ');
+    parts.push(
+      `- **${s.title}** (${s.provider_name})\n  Level: ${s.education_level} · Funding: ${s.funding_type} · Deadline: ${formatDeadline(s)}\n  Key documents: ${docs || 'Check official portal'}${
+        s.official_application_url ? `\n  Official Portal: ${s.official_application_url}` : ''
+      }`
+    );
+  }
+
+  if (webSummaryLines.length > 0) {
+    parts.push('\n**Live Web Results:**\n' + webSummaryLines.join('\n'));
+  }
+
+  parts.push(
+    '\nAlways verify final closing dates directly on the official provider website and never pay an application fee.'
+  );
+
+  return {
+    reply: parts.join('\n\n'),
+    modelUsed: 'edubridge-local-advisor',
+    groundingSources: sources,
+  };
 }
 
 export async function verifyScholarshipWithGoogleSearch(params: {
@@ -369,24 +250,8 @@ export async function verifyScholarshipWithGoogleSearch(params: {
   const cached = getCachedVerify(cacheKey);
   if (cached) return cached;
 
-  const ai = getAiClient();
-
-  const prompt = params.scholarship
-    ? [
-        `Check the latest official 2026 and 2027 cycle status, application deadlines, eligibility highlights, and official portal details for the scholarship "${params.scholarship.title}" offered by "${params.scholarship.provider_name}" (provider website: ${params.scholarship.provider_website}).`,
-        'Specifically focus on applicability to Ugandan students if relevant. Note clearly whether applications appear currently open, upcoming, or closed based on live search results.',
-      ].join('\n')
-    : [
-        `Search for verified, current 2026 and 2027 scholarship information matching this query for Ugandan applicants: "${params.query}".`,
-        params.providerName ? `Provider: ${params.providerName}.` : '',
-        params.officialWebsite ? `Reported website: ${params.officialWebsite}.` : '',
-        'Summarize whether it appears authentic and active, plus official deadlines, eligibility, and official portal URLs clearly and concisely.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
   const searchQuery = params.scholarship
-    ? `${params.scholarship.title} ${params.scholarship.provider_name} scholarship 2026 2027`
+    ? `${params.scholarship.title} ${params.scholarship.provider_name} scholarship`
     : [params.query, params.providerName].filter(Boolean).join(' ');
 
   const officialUrl =
@@ -395,99 +260,51 @@ export async function verifyScholarshipWithGoogleSearch(params: {
     params.officialWebsite ||
     null;
 
-  // Kick off fast parallel web search immediately so it runs concurrently with native grounding
-  const liveSearchPromise = performLiveWebSearch(searchQuery, officialUrl);
-  let lastErr: unknown;
+  const liveSearch = await performLiveWebSearch(searchQuery, officialUrl);
+  const lines: string[] = [];
 
-  if (!isNativeSearchInCooldown()) {
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'You are a careful scholarship research assistant for Ugandan students. Use Google Search results to report accurate, current dates and official portals. Never fabricate deadlines or URLs.',
-          maxOutputTokens: 650,
-          tools: [{ googleSearch: {} }],
-        },
-      });
-      const summary = (response.text ?? '').trim();
-      if (!summary) {
-        throw new Error('Live web verification returned no text summary.');
+  if (params.scholarship) {
+    lines.push(
+      `**Directory Check:** ${params.scholarship.title} (${params.scholarship.provider_name}) — ${params.scholarship.education_level}, Status: ${params.scholarship.status.toUpperCase()}, Deadline: ${formatDeadline(params.scholarship)}.`
+    );
+  }
+
+  if (liveSearch.officialPage) {
+    if (liveSearch.officialPage.reachable) {
+      lines.push(
+        `**Official Website Status:** Reachable (HTTP ${liveSearch.officialPage.statusCode ?? 200})${
+          liveSearch.officialPage.pageTitle
+            ? ` — Page title: "${liveSearch.officialPage.pageTitle}"`
+            : ''
+        }.`
+      );
+      if (liveSearch.officialPage.excerpt) {
+        lines.push(`**Page Excerpt:** ${liveSearch.officialPage.excerpt.slice(0, 380)}...`);
       }
-      const result = {
-        summary,
-        modelUsed: 'gemini-4-hydrogen',
-        checkedAt: new Date().toISOString(),
-        groundingSources: extractGroundingSources(response),
-      };
-      setCachedVerify(cacheKey, result);
-      return result;
-    } catch (err) {
-      lastErr = err;
-      noteNativeSearchOutcome(err);
-      const parsed = parseGeminiError(err);
-      if (!parsed.isQuotaOrUnavailable) {
-        throw new Error(parsed.userMessage);
-      }
+    } else {
+      lines.push(
+        `**Official Website Status:** Could not reach ${liveSearch.officialPage.url} directly right now. Confirm manually in your browser before publishing.`
+      );
     }
   }
 
-  const liveSearch = await liveSearchPromise;
-  if (liveSearch.results.length > 0 || liveSearch.officialPage?.reachable) {
-    const webEvidence = formatLiveWebResultsForPrompt({
-      results: liveSearch.results,
-      officialPage: liveSearch.officialPage,
-    });
-
-    const synthesisPrompt = [
-      prompt,
-      '',
-      'Retrieved Live Web Evidence (strictly base your verification findings on these live results; do not invent dates or URLs):',
-      webEvidence,
-    ].join('\n');
-
-    const synthesisModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
-    for (let i = 0; i < synthesisModels.length; i++) {
-      const model = synthesisModels[i];
-      try {
-        const response = await withGeminiRetry(
-          () =>
-            ai.models.generateContent({
-              model,
-              contents: synthesisPrompt,
-              config: {
-                systemInstruction:
-                  'You are a careful scholarship research assistant for Ugandan students. Summarize concisely what the retrieved live web search results and official portal check show about cycle status, deadlines, eligibility, and official URLs. Never fabricate dates or links.',
-                maxOutputTokens: 600,
-              },
-            }),
-          i === 0 ? 0 : 1
-        );
-        const summary = (response.text ?? '').trim();
-        if (!summary) {
-          throw new Error('Live web verification returned no text summary.');
-        }
-        const result = {
-          summary,
-          modelUsed: model,
-          checkedAt: new Date().toISOString(),
-          groundingSources: liveSearch.sources,
-        };
-        setCachedVerify(cacheKey, result);
-        return result;
-      } catch (err) {
-        lastErr = err;
-        const parsed = parseGeminiError(err);
-        if (i === synthesisModels.length - 1 || !parsed.isQuotaOrUnavailable) {
-          throw new Error(parsed.userMessage);
-        }
-      }
+  if (liveSearch.results.length > 0) {
+    lines.push('**Web Search Matches:**');
+    for (const item of liveSearch.results.slice(0, 4)) {
+      lines.push(`- ${item.title}${item.snippet ? ` — ${item.snippet}` : ''}`);
     }
+  } else if (!liveSearch.officialPage?.reachable) {
+    lines.push(
+      'No external web snippets returned for this query right now. Open the official provider link directly in your browser to verify dates manually.'
+    );
   }
 
-  if (lastErr) {
-    throw new Error(parseGeminiError(lastErr).userMessage);
-  }
-  throw new Error('Live web verification could not find reachable results for this query.');
+  const result = {
+    summary: lines.join('\n\n'),
+    modelUsed: 'edubridge-free-web-verifier',
+    checkedAt: new Date().toISOString(),
+    groundingSources: liveSearch.sources,
+  };
+  setCachedVerify(cacheKey, result);
+  return result;
 }

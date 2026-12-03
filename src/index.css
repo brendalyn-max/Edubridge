@@ -19,10 +19,11 @@
 }
 
 @layer base {
-  html, body {
+  html, body, #root {
     scroll-behavior: smooth;
-    max-width: 100vw;
-    overflow-x: hidden;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {

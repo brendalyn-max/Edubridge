@@ -244,7 +244,7 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
     provider_website: 'https://www.hesfb.go.ug/',
     official_application_url: 'https://ilmis.go.ug/',
     description:
-      'Established under the Higher Education Students Financing Act to provide student loans and scholarships to financially constrained Ugandan students admitted to accredited Diploma and Undergraduate degree programmes (primarily STEM, Health, and affirmative-action courses) at recognized Ugandan universities and tertiary institutions.',
+      'Established under the Higher Education Students Financing Act to provide student loans and scholarships to financially constrained Ugandan students admitted to accredited Diploma and Undergraduate degree programmes (STEM, Health, Education, Agriculture, and affirmative-action courses) at recognized Ugandan universities and tertiary institutions.',
     eligibility: [
       'Ugandan citizen admitted to a first-year Diploma or Undergraduate degree at an accredited Ugandan institution',
       'Pursuing an HESFB-approved STEM, Health, or affirmative-action programme',
@@ -264,14 +264,14 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
     field_of_study: 'STEM & Engineering',
     funding_type: 'Student Loan / Tuition',
     location: 'All Uganda',
-    application_deadline: '2026-08-31',
+    application_deadline: '2027-07-31',
     is_rolling: false,
-    status: 'expired',
+    status: 'upcoming',
     verification_status: 'verified',
-    last_verified_at: '2026-11-30T09:00:00Z',
+    last_verified_at: '2026-12-01T09:00:00Z',
     is_featured: false,
     created_at: '2026-11-30T08:20:00Z',
-    updated_at: '2026-11-30T09:00:00Z',
+    updated_at: '2026-12-01T09:00:00Z',
   },
   {
     id: 'sch-chevening-ug',
@@ -741,7 +741,7 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
       'Endorsement from District Education Officer or Headteacher',
     ],
     education_level: 'Secondary / A-Level',
-    field_of_study: 'STEM & Engineering',
+    field_of_study: 'All Eligible Disciplines',
     funding_type: 'Full Tuition + Stipend',
     location: 'All Uganda',
     application_deadline: '2027-02-15',
@@ -762,7 +762,7 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
     provider_website: 'https://faweuganda.or.ug/',
     official_application_url: 'https://faweuganda.or.ug/',
     description:
-      'Targeted scholarship and mentorship program empowering young women entering A-Level (Senior 5 and 6) in Uganda with a focus on science, technology, engineering, and mathematics (STEM) combinations.',
+      'Targeted scholarship and mentorship program empowering young women entering A-Level (Senior 5 and 6) in Uganda with a focus on Science (PCM, PCB, BCM), Mathematics, and ICT combinations.',
     eligibility: [
       'Female student entering Senior 5 (S.5) in Uganda with strong UCE math and science grades',
       'Economically disadvantaged background or limited family financial support',
@@ -790,6 +790,196 @@ const SEED_SCHOLARSHIPS: Scholarship[] = [
     is_featured: true,
     created_at: '2026-12-01T09:00:00Z',
     updated_at: '2026-12-01T09:00:00Z',
+  },
+  {
+    id: 'sch-brac-alevel-2027',
+    slug: 'brac-uganda-secondary-alevel-bursary-s5-s6',
+    title: 'BRAC Uganda Secondary Education Bursaries (S.5 & S.6 Arts and Sciences)',
+    provider_name: 'BRAC Uganda & Education Partners',
+    provider_logo_url: null,
+    provider_website: 'https://www.brac.net/uganda',
+    official_application_url: 'https://www.brac.net/uganda',
+    description:
+      'Need-based secondary education scholarships supporting Ugandan students entering Senior 5 (S.5) and Senior 6 (S.6) across Arts (HEG, LEG, DEG, Literature), Sciences (PCM, PCB), and Entrepreneurship combinations at partner schools across Eastern and Northern Uganda.',
+    eligibility: [
+      'Ugandan student who completed UCE (O-Level) and gained admission into Senior 5 (S.5)',
+      'Enrolled in either A-Level Arts/Humanities, Sciences, or Business subject combinations',
+      'Demonstrated financial need and commitment to completing UACE',
+    ],
+    benefits: [
+      'Full secondary school tuition, examination fees, and uniform support',
+      'Scholastic materials, textbooks, and holiday mentoring workshops',
+      'Career guidance for university and diploma admission',
+    ],
+    required_documents: [
+      'UCE (O-Level) pass slip or testimonial',
+      'Senior 5 school admission letter',
+      'LC1 / community leader recommendation & parent/guardian details',
+    ],
+    education_level: 'Secondary / A-Level',
+    field_of_study: 'All Eligible Disciplines',
+    funding_type: 'Full Tuition + Stipend',
+    location: 'Eastern',
+    application_deadline: '2027-02-20',
+    is_rolling: false,
+    status: 'open',
+    verification_status: 'verified',
+    last_verified_at: '2026-12-02T09:00:00Z',
+    is_featured: false,
+    created_at: '2026-12-02T09:00:00Z',
+    updated_at: '2026-12-02T09:00:00Z',
+  },
+  {
+    id: 'sch-windle-alevel-2027',
+    slug: 'windle-international-uganda-alevel-humanities-bursary',
+    title: 'Windle International Uganda — A-Level Arts, Languages & Humanities Bursary',
+    provider_name: 'Windle International Uganda',
+    provider_logo_url: null,
+    provider_website: 'https://windleuganda.org/',
+    official_application_url: 'https://windleuganda.org/',
+    description:
+      'Secondary scholarship support for S.5 and S.6 learners in Uganda studying Arts & Humanities combinations (HEG, LEG, DEG, History, Literature, Christian/Islamic Religious Education) in refugee-hosting and Northern/Western partner districts.',
+    eligibility: [
+      'Refugee or Ugandan host-community student admitted to Senior 5 (S.5) or continuing in Senior 6',
+      'Studying A-Level Arts, Humanities, Languages, or General UACE combinations',
+      'Strong academic performance in UCE examinations',
+    ],
+    benefits: [
+      'Partial to full termly secondary school tuition bursary',
+      'Scholastic stationery and UNEB UACE registration contribution',
+      'Academic counseling and transition mentorship',
+    ],
+    required_documents: [
+      'UCE academic transcript / pass slip',
+      'Refugee Attestation / National ID or Birth Certificate',
+      'Headteacher enrollment confirmation letter',
+    ],
+    education_level: 'Secondary / A-Level',
+    field_of_study: 'Arts & Humanities',
+    funding_type: 'Partial Tuition',
+    location: 'Northern',
+    application_deadline: '2027-03-10',
+    is_rolling: false,
+    status: 'open',
+    verification_status: 'verified',
+    last_verified_at: '2026-12-02T09:00:00Z',
+    is_featured: false,
+    created_at: '2026-12-02T09:00:00Z',
+    updated_at: '2026-12-02T09:00:00Z',
+  },
+  {
+    id: 'sch-madhvani-ug-2027',
+    slug: 'madhvani-foundation-uganda-university-scholarships-2027',
+    title: 'Madhvani Foundation Undergraduate University Scholarship Scheme',
+    provider_name: 'Madhvani Foundation Uganda',
+    provider_logo_url: null,
+    provider_website: 'https://www.madhvanifoundation.com/',
+    official_application_url: 'https://www.madhvanifoundation.com/',
+    description:
+      'Prestigious annual Ugandan university scholarship supporting gifted but financially disadvantaged undergraduates pursuing Medicine, Nursing, Pharmacy, Computer Science, Engineering, Agriculture, Architecture, and Commerce/Accounting at accredited Ugandan universities.',
+    eligibility: [
+      'Ugandan citizen who has completed at least one year of undergraduate study at a recognized Ugandan university',
+      'Studying Agriculture, Biology, Chemistry, Commerce, Computer Science, Engineering, Food Science, Information Technology, Medicine, Nursing, or Pharmacy',
+      'Strong academic standing (minimum Second Class / CGPA 3.0+) and proven financial need',
+    ],
+    benefits: [
+      'Partial to substantial tuition fee sponsorship paid directly to the university',
+      'Covers core academic semester tuition obligations',
+      'Renewable through graduation upon maintaining strong GPA',
+    ],
+    required_documents: [
+      'Completed Madhvani Foundation application form',
+      'University academic transcripts & admission letter',
+      'National ID, LC1 recommendation, and fee structure',
+    ],
+    education_level: 'Undergraduate',
+    field_of_study: 'STEM & Engineering',
+    funding_type: 'Partial Tuition',
+    location: 'Eastern',
+    application_deadline: '2027-04-30',
+    is_rolling: false,
+    status: 'open',
+    verification_status: 'verified',
+    last_verified_at: '2026-12-02T09:00:00Z',
+    is_featured: true,
+    created_at: '2026-12-02T09:00:00Z',
+    updated_at: '2026-12-02T09:00:00Z',
+  },
+  {
+    id: 'sch-must-health-2027',
+    slug: 'mbarara-university-health-sciences-merit-support-2027',
+    title: 'Western Uganda Health, Nursing & Science Undergraduate Bursary (MUST / Regional)',
+    provider_name: 'Mbarara University of Science & Technology (MUST) Financial Aid',
+    provider_logo_url: null,
+    provider_website: 'https://www.must.ac.ug/',
+    official_application_url: 'https://www.must.ac.ug/',
+    description:
+      'Tuition relief and merit bursaries for Ugandan undergraduate students admitted to Medicine, Nursing, Pharmacy, Medical Laboratory Science, and Science Education programmes in Western Uganda.',
+    eligibility: [
+      'Ugandan undergraduate student enrolled or admitted at MUST or accredited Western Uganda universities',
+      'Pursuing Medicine, Nursing, Pharmacy, Public Health, or Biology/Chemistry/Physics Education',
+      'Demonstrated academic merit and household financial need',
+    ],
+    benefits: [
+      'Partial tuition waiver (30%–60% per academic year)',
+      'Clinical placement & laboratory coat facilitation',
+      'Faculty academic mentorship',
+    ],
+    required_documents: [
+      'University admission / registration confirmation',
+      'UACE results slip & academic transcripts',
+      'Financial need statement endorsed by Dean of Students',
+    ],
+    education_level: 'Undergraduate',
+    field_of_study: 'Health & Medicine',
+    funding_type: 'Partial Tuition',
+    location: 'Western',
+    application_deadline: '2027-05-15',
+    is_rolling: false,
+    status: 'open',
+    verification_status: 'verified',
+    last_verified_at: '2026-12-02T09:00:00Z',
+    is_featured: false,
+    created_at: '2026-12-02T09:00:00Z',
+    updated_at: '2026-12-02T09:00:00Z',
+  },
+  {
+    id: 'sch-gov-ug-merit-2027',
+    slug: 'uganda-government-national-merit-district-quota-sponsorship',
+    title: 'Government of Uganda National Merit & District Quota University Sponsorship',
+    provider_name: 'Ministry of Education and Sports & Public Universities (PUJAB)',
+    provider_logo_url: null,
+    provider_website: 'https://www.education.go.ug/',
+    official_application_url: 'https://www.education.go.ug/scholarships/',
+    description:
+      'Official Government of Uganda sponsorship through PUJAB placing top UACE (A-Level) leavers on full government tuition and living allowance across Makerere University, Kyambogo, MUBS, MUST, Gulu, Busitema, and Kabale University across Medicine, Law, Engineering, Education, Business, and Arts.',
+    eligibility: [
+      'Ugandan citizen with strong UACE (A-Level) principal passes (eligible across PCM, PCB, HEG, LEG, MEG, and Arts/Sciences)',
+      'Applied through the official PUJAB central admissions window for public universities',
+      'Eligible for National Merit (all courses) or District Quota (40+ slots per district)',
+    ],
+    benefits: [
+      '100% Government tuition sponsorship at public Ugandan universities',
+      'Living-out / hall accommodation & food allowance',
+      'Book and research allowance across degree duration',
+    ],
+    required_documents: [
+      'Completed PUJAB application form with 10 course choices',
+      'Certified UCE and UACE pass slips',
+      'National ID and District Verification (for District Quota applicants)',
+    ],
+    education_level: 'Undergraduate',
+    field_of_study: 'All Eligible Disciplines',
+    funding_type: 'Full Tuition',
+    location: 'Kampala',
+    application_deadline: null,
+    is_rolling: true,
+    status: 'open',
+    verification_status: 'verified',
+    last_verified_at: '2026-12-02T09:00:00Z',
+    is_featured: true,
+    created_at: '2026-12-02T09:00:00Z',
+    updated_at: '2026-12-02T09:00:00Z',
   },
 ];
 
@@ -836,6 +1026,19 @@ export function getDb(): DatabaseState {
           existingScholarships.push(seed);
           existingIds.add(seed.id);
           addedNewSeed = true;
+        } else if (seed.id === 'sch-presidential-alevel-2027' || seed.id === 'sch-hesfb-ug') {
+          const idx = existingScholarships.findIndex((s) => s.id === seed.id);
+          if (idx !== -1) {
+            const current = existingScholarships[idx];
+            if (
+              (seed.id === 'sch-presidential-alevel-2027' &&
+                current.field_of_study !== seed.field_of_study) ||
+              (seed.id === 'sch-hesfb-ug' && current.status === 'expired')
+            ) {
+              existingScholarships[idx] = seed;
+              addedNewSeed = true;
+            }
+          }
         }
       }
 

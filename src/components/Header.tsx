@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Building2,
+  CheckCircle2,
   Compass,
   Menu,
   ShieldCheck,
-  User,
   X,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
@@ -14,14 +14,16 @@ const navLinks = [
   { href: '/', label: 'Home' },
   { href: '/discover', label: 'Discover' },
   { href: '/campus-map', label: 'Campus Map' },
-  { href: '/about', label: 'About' },
-  { href: '/report', label: 'Report Opportunity' },
+  { href: '/how-it-works', label: 'How It Works' },
+  { href: '/report', label: 'Report Issue' },
 ];
 
 export default function Header() {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const firstName = user?.full_name?.trim().split(' ')[0] || 'Student';
 
   return (
     <header className="sticky top-0 z-40 border-b border-lavender-border bg-white/95 backdrop-blur">
@@ -47,7 +49,7 @@ export default function Header() {
         </Link>
 
         {/* Desktop Nav */}
-        <nav aria-label="Main navigation" className="hidden items-center gap-6 md:flex">
+        <nav aria-label="Main navigation" className="hidden items-center gap-6 lg:flex">
           {navLinks.map((link) => {
             const active =
               link.href === '/' ? pathname === '/' : pathname.startsWith(link.href);
@@ -55,10 +57,10 @@ export default function Header() {
               <Link
                 key={link.href}
                 to={link.href}
-                className={`shrink-0 whitespace-nowrap text-sm font-medium transition-colors ${
+                className={`shrink-0 whitespace-nowrap text-sm transition-colors ${
                   active
-                    ? 'font-semibold text-violet-brand'
-                    : 'text-slate-600 hover:text-navy'
+                    ? 'font-semibold text-violet-brand underline decoration-2 underline-offset-8'
+                    : 'font-medium text-slate-600 hover:text-navy'
                 }`}
               >
                 {link.label}
@@ -78,30 +80,43 @@ export default function Header() {
               Partner Portal
             </Link>
           )}
-          {user && (
+          {user && user.role === 'admin' && (
             <Link
               to="/admin"
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-lavender-border bg-lavender-brand px-3 py-2 text-xs font-semibold text-violet-brand hover:bg-violet-brand/10"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
-              {user.role === 'admin' ? 'Admin' : 'Admin Portal'}
+              Admin
             </Link>
           )}
           {user ? (
             <Link
               to="/dashboard"
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-lavender-border px-3.5 py-2 text-xs font-semibold text-navy hover:bg-lavender-surface"
+              title={`Signed in as ${user.full_name} (${user.email})`}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                pathname.startsWith('/dashboard')
+                  ? 'border-violet-brand bg-lavender-brand text-violet-brand'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:border-emerald-400'
+              }`}
             >
-              <User className="h-3.5 w-3.5 text-violet-brand" />
-              Dashboard
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Hi, {firstName} · Dashboard</span>
             </Link>
           ) : (
-            <Link
-              to="/login"
-              className="shrink-0 whitespace-nowrap px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-navy"
-            >
-              Student Login
-            </Link>
+            <>
+              <Link
+                to="/login"
+                className="shrink-0 whitespace-nowrap px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-navy"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/signup"
+                className="shrink-0 whitespace-nowrap rounded-xl border border-lavender-border px-3 py-2 text-xs font-semibold text-navy hover:border-violet-brand hover:text-violet-brand"
+              >
+                Register Free
+              </Link>
+            </>
           )}
           <Link
             to="/discover"
@@ -126,13 +141,28 @@ export default function Header() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="border-t border-lavender-border bg-white px-4 pb-5 pt-3 md:hidden">
+        <div className="border-t border-lavender-border bg-white px-4 pb-5 pt-3 lg:hidden">
+          {user && (
+            <Link
+              to="/dashboard"
+              onClick={() => setMobileOpen(false)}
+              className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span className="truncate font-semibold">
+                  Signed in as {user.full_name}
+                </span>
+              </span>
+              <span className="shrink-0 font-bold text-violet-brand">Dashboard &rarr;</span>
+            </Link>
+          )}
+
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
             {[
               ...navLinks,
-              { href: '/how-it-works', label: 'How It Works' },
-              { href: '/providers', label: 'For Providers & Pricing' },
-              { href: '/partner', label: 'Partner Portal' },
+              { href: '/about', label: 'About EduBridge' },
+              { href: '/providers', label: 'For Providers & Partners' },
             ].map((link) => {
               const active =
                 link.href === '/' ? pathname === '/' : pathname.startsWith(link.href);
@@ -152,7 +182,16 @@ export default function Header() {
               );
             })}
             <div className="my-2 border-t border-lavender-border" />
-            {user && (
+            {user && user.role === 'partner' && (
+              <Link
+                to="/partner"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-xl bg-lavender-brand px-3.5 py-3 text-sm font-semibold text-violet-brand"
+              >
+                Partner Portal
+              </Link>
+            )}
+            {user && user.role === 'admin' && (
               <Link
                 to="/admin"
                 onClick={() => setMobileOpen(false)}
@@ -161,29 +200,21 @@ export default function Header() {
                 Admin Console
               </Link>
             )}
-            {user ? (
-              <Link
-                to="/dashboard"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-xl px-3.5 py-3 text-sm font-semibold text-navy hover:bg-lavender-surface"
-              >
-                Student Dashboard
-              </Link>
-            ) : (
+            {!user && (
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <Link
                   to="/login"
                   onClick={() => setMobileOpen(false)}
                   className="rounded-xl border border-lavender-border py-2.5 text-center text-sm font-semibold text-navy"
                 >
-                  Login
+                  Sign In
                 </Link>
                 <Link
                   to="/signup"
                   onClick={() => setMobileOpen(false)}
                   className="rounded-xl border border-violet-brand py-2.5 text-center text-sm font-semibold text-violet-brand"
                 >
-                  Sign Up
+                  Register Free
                 </Link>
               </div>
             )}

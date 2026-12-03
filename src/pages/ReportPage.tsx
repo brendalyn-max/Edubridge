@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Link2Off,
+  Loader2,
   PlusCircle,
   Send,
   ShieldAlert,
@@ -312,10 +313,19 @@ export default function ReportPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-brand px-6 py-3 text-xs font-semibold text-white transition hover:bg-violet-hover disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-brand px-6 py-3 text-xs font-semibold text-white transition hover:bg-violet-hover disabled:opacity-70"
           >
-            {submitting ? 'Submitting...' : 'Submit Report'}
-            <Send className="h-3.5 w-3.5" />
+            {submitting ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Submitting report...
+              </>
+            ) : (
+              <>
+                Submit Report
+                <Send className="h-3.5 w-3.5" />
+              </>
+            )}
           </button>
         </div>
       </form>

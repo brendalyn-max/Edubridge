@@ -8,6 +8,7 @@ import {
   Cpu,
   ExternalLink,
   FileCheck2,
+  GraduationCap,
   HeartPulse,
   Search,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { Scholarship } from '../lib/types.ts';
 import { useAuth } from '../lib/auth-context.tsx';
+import { EDUCATION_LEVELS, FIELDS_OF_STUDY, getFieldLabel } from '../lib/validation.ts';
 import ScholarshipCard from '../components/ScholarshipCard.tsx';
 
 const categories = [
@@ -29,7 +31,7 @@ const categories = [
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { authFetch } = useAuth();
+  const { authFetch, user } = useAuth();
   const [featured, setFeatured] = useState<Scholarship[]>([]);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState(false);
@@ -73,11 +75,11 @@ export default function HomePage() {
   };
 
   return (
-    <div>
+    <div className="min-w-0">
       {/* HERO SECTION */}
       <section className="border-b border-lavender-border bg-gradient-to-b from-lavender-brand/70 via-lavender-surface to-white">
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-16">
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <span className="inline-flex items-center gap-2 rounded-lg border border-lavender-border bg-white px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-brand shadow-sm">
               <Sparkles className="h-3.5 w-3.5 text-gold-brand" />
               Trusted by Ugandan Students
@@ -89,9 +91,9 @@ export default function HomePage() {
             </h1>
 
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-              EduBridge helps students across Uganda discover verified scholarships,
-              educational grants, and financial assistance—directing you straight to
-              official application channels.
+              EduBridge helps Ugandan students from Senior 5 (A-Level) through Diploma,
+              Undergraduate, and Postgraduate study find verified scholarships and apply
+              directly on official provider portals.
             </p>
 
             {/* Functional Search Bar -> /discover */}
@@ -99,15 +101,15 @@ export default function HomePage() {
               onSubmit={handleSearchSubmit}
               className="mt-7 flex flex-col gap-2.5 rounded-2xl border border-lavender-border bg-white p-2.5 shadow-soft sm:flex-row sm:items-center"
             >
-              <div className="flex flex-1 items-center gap-2 px-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2 px-2.5">
                 <Search className="h-4 w-4 shrink-0 text-slate-400" />
                 <input
                   type="text"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  aria-label="Search scholarships by keyword or provider"
-                  placeholder="Keyword, university, or provider..."
-                  className="w-full bg-transparent py-2 text-sm text-navy placeholder:text-slate-400 focus:outline-none"
+                  aria-label="Search scholarships by course, A-Level subject, or provider"
+                  placeholder="Course, A-Level subject (e.g. Medicine, PCM, Arts)..."
+                  className="min-w-0 w-full bg-transparent py-2 text-sm text-navy placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
 
@@ -115,27 +117,36 @@ export default function HomePage() {
                 value={level}
                 onChange={(e) => setLevel(e.target.value)}
                 aria-label="Filter by education level"
-                className="rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:outline-none"
+                className="min-w-0 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:outline-none sm:w-auto sm:max-w-[175px]"
               >
                 <option value="">Education Level</option>
-                <option value="Secondary / A-Level">Secondary / A-Level</option>
-                <option value="Diploma / Vocational">Diploma / Vocational</option>
-                <option value="Undergraduate">Undergraduate</option>
-                <option value="Postgraduate">Postgraduate</option>
+                {EDUCATION_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
               </select>
 
               <select
                 value={field}
                 onChange={(e) => setField(e.target.value)}
-                aria-label="Filter by field of study"
-                className="rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:outline-none"
+                aria-label={
+                  level === 'Secondary / A-Level'
+                    ? 'Filter by A-Level subject track'
+                    : 'Filter by course or field of study'
+                }
+                className="min-w-0 w-full rounded-xl border border-slate-200 bg-lavender-surface px-3 py-2.5 text-xs font-medium text-navy focus:border-violet-brand focus:outline-none sm:w-auto sm:max-w-[205px]"
               >
-                <option value="">Field of Study</option>
-                <option value="STEM & Engineering">STEM &amp; Engineering</option>
-                <option value="Health & Medicine">Health &amp; Medicine</option>
-                <option value="Business & Economics">Business &amp; Economics</option>
-                <option value="Agriculture & Environment">Agriculture &amp; Environment</option>
-                <option value="Arts & Humanities">Arts &amp; Humanities</option>
+                <option value="">
+                  {level === 'Secondary / A-Level'
+                    ? 'A-Level Subject Track'
+                    : 'Course / Field of Study'}
+                </option>
+                {FIELDS_OF_STUDY.map((f) => (
+                  <option key={f} value={f}>
+                    {getFieldLabel(f, level)}
+                  </option>
+                ))}
               </select>
 
               <button
@@ -147,15 +158,42 @@ export default function HomePage() {
               </button>
             </form>
 
+            {/* Quick Education Level Shortcuts */}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                <GraduationCap className="h-3.5 w-3.5 text-violet-brand" />
+                Browse by level:
+              </span>
+              {EDUCATION_LEVELS.map((lvl) => (
+                <Link
+                  key={lvl}
+                  to={`/discover?level=${encodeURIComponent(lvl)}`}
+                  className="rounded-lg border border-lavender-border bg-white px-2.5 py-1 text-xs font-semibold text-navy transition hover:border-violet-brand hover:bg-lavender-brand/50 hover:text-violet-brand"
+                >
+                  {lvl}
+                </Link>
+              ))}
+            </div>
+
             {/* Primary CTA + Trust indicators */}
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-              <Link
-                to="/discover"
-                className="inline-flex items-center gap-2 rounded-xl bg-navy px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-light"
-              >
-                Discover Scholarships
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              {user ? (
+                <Link
+                  to="/dashboard"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-800"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Signed in as {user.full_name.split(' ')[0]} · Go to Dashboard
+                </Link>
+              ) : (
+                <Link
+                  to="/discover"
+                  className="inline-flex items-center gap-2 rounded-xl bg-navy px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-navy-light"
+                >
+                  Discover All Scholarships
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
               <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-violet-brand" />
@@ -167,14 +205,14 @@ export default function HomePage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-violet-brand" />
-                  Updated deadlines
+                  No account required to browse
                 </span>
               </div>
             </div>
           </div>
 
           {/* Right Hero Card */}
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <div className="relative overflow-hidden rounded-3xl border border-lavender-border bg-navy p-7 text-white shadow-xl">
               <div className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold backdrop-blur">
                 <ShieldCheck className="h-4 w-4 text-gold-brand" />
@@ -194,8 +232,9 @@ export default function HomePage() {
                   Connecting Ugandan scholars to verified local &amp; international funding.
                 </h2>
                 <p className="text-xs leading-relaxed text-slate-300">
-                  Every verified listing links directly to the university, government
-                  ministry, or foundation portal—never through third-party middlemen.
+                  Every verified listing links directly to the secondary bursary,
+                  university, government ministry, or foundation portal—never through
+                  third-party middlemen.
                 </p>
               </div>
 
@@ -228,7 +267,8 @@ export default function HomePage() {
             </h2>
             <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
               Explore verified scholarships and funding programmes open to Ugandan students
-              across diploma, undergraduate, and postgraduate levels.
+              across Secondary / A-Level (S.5–S.6), diploma, undergraduate, and postgraduate
+              levels.
             </p>
           </div>
           <Link
@@ -273,13 +313,22 @@ export default function HomePage() {
       {/* SCHOLARSHIP CATEGORIES */}
       <section className="border-y border-lavender-border bg-white py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div>
-            <h2 className="font-heading text-xl font-bold text-navy">
-              Explore by Field of Study
-            </h2>
-            <p className="text-xs text-slate-500">
-              Jump directly into opportunities tailored to your academic track.
-            </p>
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+            <div>
+              <h2 className="font-heading text-xl font-bold text-navy">
+                Explore by Course Track &amp; A-Level Subject
+              </h2>
+              <p className="text-xs text-slate-500">
+                Jump directly into opportunities for Sciences (PCM/PCB), Health, Business,
+                Agriculture, or Arts &amp; Humanities (HEG/LEG).
+              </p>
+            </div>
+            <Link
+              to="/discover?level=Secondary+%2F+A-Level"
+              className="text-xs font-semibold text-violet-brand hover:underline"
+            >
+              View Secondary / A-Level Bursaries &rarr;
+            </Link>
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -320,7 +369,7 @@ export default function HomePage() {
               step: '01',
               title: '1. Search & Filter',
               icon: SlidersHorizontal,
-              body: 'Narrow down scholarships by education level, field of study, region in Uganda, and funding type.',
+              body: 'Narrow down scholarships by education level (including S.5–S.6 A-Level), course or subject track, region in Uganda, and funding type.',
             },
             {
               step: '02',
@@ -378,7 +427,7 @@ export default function HomePage() {
               </h2>
               <p className="mt-2 text-sm text-slate-300">
                 Browse openly without an account, or create a free student profile to save
-                scholarships, receive weekly deadline digests, and get AI recommendations.
+                scholarships, receive weekly deadline digests, and track recommendations.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
@@ -389,10 +438,10 @@ export default function HomePage() {
                 Discover Scholarships
               </Link>
               <Link
-                to="/report"
+                to={user ? '/dashboard' : '/signup'}
                 className="rounded-xl border border-white/25 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
               >
-                Report an Opportunity
+                {user ? 'Open My Dashboard' : 'Create Free Account'}
               </Link>
             </div>
           </div>

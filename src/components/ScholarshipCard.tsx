@@ -8,7 +8,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Scholarship } from '../lib/types.ts';
-import { formatDateEAT } from '../lib/validation.ts';
+import { formatDateEAT, getFieldLabel } from '../lib/validation.ts';
 import SaveButton from './SaveButton.tsx';
 
 interface ScholarshipCardProps {
@@ -46,8 +46,8 @@ export default function ScholarshipCard({
   };
 
   return (
-    <article className="flex h-full flex-col justify-between rounded-2xl border border-lavender-border bg-white p-5 shadow-card transition hover:border-violet-brand/40">
-      <div>
+    <article className="flex h-full min-w-0 flex-col justify-between rounded-2xl border border-lavender-border bg-white p-5 shadow-card transition hover:border-violet-brand/40">
+      <div className="min-w-0">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-lavender-brand text-xs font-bold text-violet-brand">
@@ -83,7 +83,9 @@ export default function ScholarshipCard({
           <span aria-hidden="true" className="text-slate-300">
             ·
           </span>
-          <span>{scholarship.field_of_study}</span>
+          <span>
+            {getFieldLabel(scholarship.field_of_study, scholarship.education_level)}
+          </span>
           <span aria-hidden="true" className="text-slate-300">
             ·
           </span>

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { UserPlus } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, UserPlus } from 'lucide-react';
 import { useAuth } from '../lib/auth-context.tsx';
 import type { UserProfile } from '../lib/types.ts';
 import {
   EDUCATION_LEVELS,
   FIELDS_OF_STUDY,
+  getFieldLabel,
   validatePassword,
 } from '../lib/validation.ts';
 
@@ -17,7 +18,7 @@ function getSafeNextPath(raw: string | null): string | null {
 export default function SignUpPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { setSession } = useAuth();
+  const { user, logout, setSession } = useAuth();
   const nextPath = getSafeNextPath(searchParams.get('next'));
 
   const [fullName, setFullName] = useState('');
@@ -103,8 +104,44 @@ export default function SignUpPage() {
         <p className="mt-1.5 text-xs text-slate-600">
           {nextPath === '/admin'
             ? 'Register your EduBridge administrator credentials, then verify your Admin Console passcode on the next step.'
-            : 'Save scholarships, get AI-tailored recommendations, and receive weekly deadline reminders. EduBridge never shares your information with third parties.'}
+            : 'Save scholarships, get tailored recommendations, and receive weekly deadline reminders. EduBridge never shares your information with third parties.'}
         </p>
+
+        {user && nextPath !== '/admin' && (
+          <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="min-w-0">
+                <p className="font-bold">
+                  You are already registered and signed in as {user.full_name}
+                </p>
+                <p className="mt-0.5 truncate text-emerald-800">{user.email}</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Go to My Dashboard
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                to="/discover"
+                className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                Browse Scholarships
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-xl px-2.5 py-2 text-xs font-semibold text-emerald-800 hover:underline"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
@@ -164,7 +201,9 @@ export default function SignUpPage() {
 
               <div>
                 <label htmlFor="fieldStudy" className="block text-xs font-bold text-navy">
-                  Field of Study
+                  {educationLevel === 'Secondary / A-Level'
+                    ? 'A-Level Track (optional)'
+                    : 'Field of Study'}
                 </label>
                 <select
                   id="fieldStudy"
@@ -175,7 +214,7 @@ export default function SignUpPage() {
                   <option value="">Select (optional)</option>
                   {FIELDS_OF_STUDY.map((f) => (
                     <option key={f} value={f}>
-                      {f}
+                      {getFieldLabel(f, educationLevel)}
                     </option>
                   ))}
                 </select>
@@ -218,14 +257,19 @@ export default function SignUpPage() {
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-brand px-4 py-3 text-sm font-semibold text-white transition hover:bg-violet-hover disabled:opacity-70"
           >
-            <UserPlus className="h-4 w-4" />
-            {loading
-              ? 'Creating account...'
-              : nextPath === '/admin'
-                ? 'Continue to Admin Setup'
-                : 'Create Account'}
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Creating your account...
+              </>
+            ) : (
+              <>
+                <UserPlus className="h-4 w-4" />
+                {nextPath === '/admin' ? 'Continue to Admin Setup' : 'Create Account'}
+              </>
+            )}
           </button>
         </form>
 

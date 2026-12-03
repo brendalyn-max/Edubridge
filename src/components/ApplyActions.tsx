@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Scholarship } from '../lib/types.ts';
-import { canApplyOfficially } from '../lib/validation.ts';
+import { canApplyOfficially, isValidHttpsUrl } from '../lib/validation.ts';
 
 interface ApplyActionsProps {
   scholarship: Scholarship;
@@ -20,6 +20,7 @@ export default function ApplyActions({ scholarship }: ApplyActionsProps) {
   const [showHandoffModal, setShowHandoffModal] = useState(false);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
   const { allowed, reason } = canApplyOfficially(scholarship);
+  const hasProviderWebsite = isValidHttpsUrl(scholarship.provider_website);
 
   const checklist =
     scholarship.required_documents.length > 0
@@ -56,24 +57,27 @@ export default function ApplyActions({ scholarship }: ApplyActionsProps) {
           </button>
 
           <p className="text-center text-[11px] leading-relaxed text-slate-500">
-            Opens {scholarship.provider_name}&apos;s official external website in a new tab.
+            Opens {scholarship.provider_name}&apos;s official external portal in a new tab.
           </p>
         </div>
       ) : (
         <div className="space-y-2.5">
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-200 px-4 py-3 text-sm font-semibold text-slate-500"
-          >
-            Apply on Official Website
-            <ExternalLink className="h-4 w-4" />
-          </button>
           <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-gold-soft p-3 text-xs text-amber-900">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <span>{reason}</span>
           </div>
+
+          {hasProviderWebsite && (
+            <a
+              href={scholarship.provider_website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-brand focus-visible:ring-offset-2"
+            >
+              Visit Provider Website for Next Intake
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          )}
         </div>
       )}
 

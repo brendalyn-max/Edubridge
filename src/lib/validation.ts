@@ -34,6 +34,269 @@ export const UGANDA_LOCATIONS = [
   'International for Ugandans',
 ] as const;
 
+const ALEVEL_FIELD_LABELS: Record<string, string> = {
+  'STEM & Engineering': 'A-Level Sciences & ICT (PCM, PEM, Technical)',
+  'Health & Medicine': 'A-Level Bio-Sciences (PCB, BCM, Chemistry)',
+  'Business & Economics': 'A-Level Business & Economics (MEG, BAM)',
+  'Agriculture & Environment': 'A-Level Agriculture & Geography',
+  'Arts & Humanities': 'A-Level Arts & Humanities (HEG, LEG, DEG)',
+  'All Eligible Disciplines': 'All A-Level Combinations (Arts & Sciences)',
+};
+
+export function getFieldLabel(field: string, educationLevel?: string): string {
+  if (educationLevel === 'Secondary / A-Level') {
+    return ALEVEL_FIELD_LABELS[field] ?? field;
+  }
+  return field;
+}
+
+const COURSE_ALIAS_GROUPS: Array<{
+  keywords: string[];
+  field?: string;
+  level?: string;
+}> = [
+  {
+    field: 'Health & Medicine',
+    keywords: [
+      'medicine',
+      'medical',
+      'mbchb',
+      'nursing',
+      'nurse',
+      'midwifery',
+      'pharmacy',
+      'pharmacist',
+      'public health',
+      'clinical',
+      'dentistry',
+      'pcb',
+      'bcm',
+      'biology',
+      'biomedical',
+      'laboratory',
+    ],
+  },
+  {
+    field: 'STEM & Engineering',
+    keywords: [
+      'computer science',
+      'software',
+      'information technology',
+      'ict',
+      'data science',
+      'engineering',
+      'civil',
+      'electrical',
+      'mechanical',
+      'architecture',
+      'cyber',
+      'cloud',
+      'pcm',
+      'pem',
+      'physics',
+      'mathematics',
+      'maths',
+      'statistics',
+      'science',
+      'technology',
+      'stem',
+    ],
+  },
+  {
+    field: 'Business & Economics',
+    keywords: [
+      'business',
+      'commerce',
+      'bcom',
+      'bba',
+      'accounting',
+      'finance',
+      'economics',
+      'entrepreneurship',
+      'management',
+      'procurement',
+      'banking',
+      'meg',
+      'bam',
+      'startup',
+    ],
+  },
+  {
+    field: 'Agriculture & Environment',
+    keywords: [
+      'agriculture',
+      'agribusiness',
+      'veterinary',
+      'vet',
+      'forestry',
+      'food science',
+      'environment',
+      'climate',
+      'geography',
+      'fisheries',
+    ],
+  },
+  {
+    field: 'Arts & Humanities',
+    keywords: [
+      'law',
+      'llb',
+      'arts',
+      'humanities',
+      'education',
+      'teaching',
+      'teacher',
+      'journalism',
+      'communication',
+      'social work',
+      'swasa',
+      'history',
+      'literature',
+      'languages',
+      'divinity',
+      'religious',
+      'heg',
+      'leg',
+      'deg',
+      'sociology',
+      'psychology',
+    ],
+  },
+  {
+    level: 'Secondary / A-Level',
+    keywords: [
+      's.5',
+      's5',
+      's.6',
+      's6',
+      'senior five',
+      'senior six',
+      'a-level',
+      'a level',
+      'alevel',
+      'uace',
+      'uce',
+      'o-level',
+      'secondary',
+      'high school',
+      'bursary',
+    ],
+  },
+  {
+    level: 'Diploma / Vocational',
+    keywords: ['diploma', 'vocational', 'tvet', 'certificate', 'bootcamp', 'short course'],
+  },
+  {
+    level: 'Undergraduate',
+    keywords: ['undergraduate', 'bachelor', 'bachelors', 'degree', 'pujab', 'makerere', 'kyambogo', 'mubs', 'must'],
+  },
+  {
+    level: 'Postgraduate',
+    keywords: ['postgraduate', 'masters', 'master', 'phd', 'doctorate', 'fellowship'],
+  },
+];
+
+export const POPULAR_COURSE_SEARCHES = [
+  'S.5 / A-Level',
+  'Medicine & Nursing',
+  'Computer Science',
+  'Engineering',
+  'Business & Accounting',
+  'Law & Arts',
+  'Agriculture',
+] as const;
+
+export function matchesCourseOrKeyword(scholarship: Scholarship, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+
+  const haystack = [
+    scholarship.title,
+    scholarship.provider_name,
+    scholarship.education_level,
+    scholarship.field_of_study,
+    getFieldLabel(scholarship.field_of_study, scholarship.education_level),
+    scholarship.funding_type,
+    scholarship.location,
+    scholarship.description,
+    ...scholarship.eligibility,
+    ...scholarship.benefits,
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  if (haystack.includes(q)) return true;
+
+  const matchedFields = new Set<string>();
+  const matchedLevels = new Set<string>();
+
+  for (const group of COURSE_ALIAS_GROUPS) {
+    if (group.keywords.some((kw) => q.includes(kw) || kw.includes(q))) {
+      if (group.field) matchedFields.add(group.field);
+      if (group.level) matchedLevels.add(group.level);
+    }
+  }
+
+  if (matchedLevels.has(scholarship.education_level)) {
+    return true;
+  }
+
+  if (
+    matchedFields.size > 0 &&
+    (matchedFields.has(scholarship.field_of_study) ||
+      scholarship.field_of_study === 'All Eligible Disciplines')
+  ) {
+    return true;
+  }
+
+  const tokens = q
+    .replace(/[^a-z0-9.\s-]/g, ' ')
+    .split(/\s+/)
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        !['in', 'for', 'and', 'or', 'the', 'of', 'at', 'to', 'on', 'with'].includes(t)
+    );
+
+  if (tokens.length > 1 && tokens.every((tok) => haystack.includes(tok))) {
+    return true;
+  }
+
+  return false;
+}
+
+const UGANDA_REGIONAL_OPTIONS = new Set([
+  'Kampala',
+  'Central',
+  'Western',
+  'Eastern',
+  'Northern',
+]);
+
+export function matchesLocationFilter(
+  scholarshipLocation: string,
+  selectedLocations: string[]
+): boolean {
+  if (selectedLocations.length === 0) return true;
+  if (selectedLocations.includes(scholarshipLocation)) return true;
+  if (
+    scholarshipLocation === 'All Uganda' &&
+    selectedLocations.some((loc) => UGANDA_REGIONAL_OPTIONS.has(loc))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function matchesFieldFilter(
+  scholarshipField: string,
+  selectedFields: string[]
+): boolean {
+  if (selectedFields.length === 0) return true;
+  if (selectedFields.includes(scholarshipField)) return true;
+  return scholarshipField === 'All Eligible Disciplines';
+}
+
 export function isValidHttpsUrl(url?: string | null): url is string {
   if (!url || typeof url !== 'string') return false;
   try {

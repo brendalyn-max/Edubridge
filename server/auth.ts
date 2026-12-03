@@ -15,11 +15,38 @@ export function hashSecret(value: string, salt = crypto.randomBytes(16).toString
   return { hash, salt };
 }
 
+export function hashSecretAsync(
+  value: string,
+  salt = crypto.randomBytes(16).toString('hex')
+): Promise<{ hash: string; salt: string }> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(value, salt, 64, (err, derivedKey) => {
+      if (err) return reject(err);
+      resolve({ hash: derivedKey.toString('hex'), salt });
+    });
+  });
+}
+
 export function verifySecret(value: string, expectedHash: string, salt: string): boolean {
   const candidate = crypto.scryptSync(value, salt, 64);
   const expected = Buffer.from(expectedHash, 'hex');
   if (candidate.length !== expected.length) return false;
   return crypto.timingSafeEqual(candidate, expected);
+}
+
+export function verifySecretAsync(
+  value: string,
+  expectedHash: string,
+  salt: string
+): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(value, salt, 64, (err, candidate) => {
+      if (err) return reject(err);
+      const expected = Buffer.from(expectedHash, 'hex');
+      if (candidate.length !== expected.length) return resolve(false);
+      resolve(crypto.timingSafeEqual(candidate, expected));
+    });
+  });
 }
 
 interface TokenPayload {
